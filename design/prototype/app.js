@@ -250,6 +250,48 @@
     }
   });
 
+  function updateSliderLive(el, sliderGroup, sliderKey, val) {
+    const min = Number(el.min);
+    const unit = el.dataset.sliderUnit || '';
+    const defVal = Number(el.dataset.sliderDefault);
+
+    const valBtn = root.querySelector(`[data-val-for="${sliderGroup}:${sliderKey}"]`);
+    if (valBtn) valBtn.textContent = window.PG_VIEWS.formatSliderValue(val, min, unit);
+
+    const dot = root.querySelector(`[data-dot-for="${sliderGroup}:${sliderKey}"]`);
+    if (dot) dot.style.visibility = val !== defVal ? 'visible' : 'hidden';
+
+    if (sliderGroup === 'develop') {
+      const img = root.querySelector('[data-develop-img]');
+      if (img) img.style.filter = window.PG_VIEWS.buildFilterCss(state.develop);
+      const vig = root.querySelector('[data-develop-vignette]');
+      if (vig) {
+        const alpha = Math.max(0, -state.develop.vignette) * 0.008;
+        vig.style.boxShadow = alpha > 0 ? `inset 0 0 90px rgba(0,0,0,${alpha.toFixed(2)})` : 'none';
+      }
+      const histSlot = root.querySelector('[data-histogram-slot]');
+      if (histSlot) histSlot.innerHTML = window.PG_VIEWS.renderHistogramSvg(state.develop);
+    } else if (sliderGroup === 'layer') {
+      const activeLayer = state.layers.find(x => x.id === state.activeLayerId);
+      if (!activeLayer) return;
+      const chip = root.querySelector('[data-active-layer-opacity]');
+      if (chip) chip.textContent = activeLayer.visible ? `${val}%` : 'Hidden';
+      const rowVal = root.querySelector(`[data-layer-opacity-row="${activeLayer.id}"]`);
+      if (rowVal) rowVal.textContent = `${val}%`;
+      if (activeLayer.id === 'lyr-ai-1') {
+        const patch = root.querySelector('[data-ai-patch]');
+        if (patch) patch.style.background = `rgba(78,184,196,${(val / 100 * 0.16).toFixed(2)})`;
+        const patchLabel = root.querySelector('[data-ai-patch-label]');
+        if (patchLabel) patchLabel.textContent = `AI patch · ${val}%`;
+      } else if (activeLayer.id === 'lyr-ai-2') {
+        const compImg = root.querySelector('[data-composite-img]');
+        if (compImg && activeLayer.visible) {
+          compImg.style.filter = `brightness(${(1 + val * 0.0018).toFixed(3)}) sepia(${(val * 0.0015).toFixed(3)})`;
+        }
+      }
+    }
+  }
+
   root.addEventListener('input', (e) => {
     const el = e.target;
     if (el.dataset.input === 'lib-query') {
@@ -275,9 +317,7 @@
         const l = state.layers.find(x => x.id === state.activeLayerId);
         if (l) l.opacity = val;
       }
-      render();
-      const slider = root.querySelector(`#sl-${sliderKey}`);
-      if (slider) slider.focus();
+      updateSliderLive(el, sliderGroup, sliderKey, val);
     }
   });
 
@@ -296,6 +336,9 @@
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       state.nlOpen = !state.nlOpen;
+      if (state.nlOpen && !['develop', 'retouch', 'composite'].includes(state.view)) {
+        state.view = 'develop';
+      }
       render();
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {

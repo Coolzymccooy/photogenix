@@ -85,21 +85,25 @@
     </svg>`;
   }
 
-  function renderSlider(id, label, value, min, max, step, unit, defaultVal, group) {
-    const changed = Number(value) !== Number(defaultVal);
+  function formatSliderValue(value, min, unit) {
     const sign = min < 0 && value > 0 ? '+' : '';
-    const display = unit === 'K' ? `${Math.round(value)} K`
+    return unit === 'K' ? `${Math.round(value)} K`
       : unit === 'EV' ? `${value > 0 ? '+' : ''}${Number(value).toFixed(2)}`
       : `${sign}${value}${unit}`;
+  }
+
+  function renderSlider(id, label, value, min, max, step, unit, defaultVal, group) {
+    const changed = Number(value) !== Number(defaultVal);
+    const display = formatSliderValue(value, min, unit);
     return `<div class="slider-row">
       <div class="slider-top">
         <label class="slider-label" for="sl-${id}">
           ${esc(label)}
-          ${changed ? '<span class="slider-changed-dot" title="Modified"></span>' : ''}
+          <span class="slider-changed-dot" data-dot-for="${group}:${id}" style="${changed ? '' : 'visibility:hidden'}" title="Modified"></span>
         </label>
-        <button type="button" class="slider-val" data-action="reset-slider" data-group="${group}" data-key="${id}" data-default="${defaultVal}" title="Reset ${esc(label)}">${esc(display)}</button>
+        <button type="button" class="slider-val" data-val-for="${group}:${id}" data-action="reset-slider" data-group="${group}" data-key="${id}" data-default="${defaultVal}" title="Reset ${esc(label)}">${esc(display)}</button>
       </div>
-      <input id="sl-${id}" class="pg-slider" type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-slider-group="${group}" data-slider-key="${id}">
+      <input id="sl-${id}" class="pg-slider" type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-slider-group="${group}" data-slider-key="${id}" data-slider-unit="${esc(unit)}" data-slider-default="${defaultVal}">
     </div>`;
   }
 
@@ -411,7 +415,7 @@
         </div>
         <div class="panel-scroll">
           <div class="histogram-box">
-            ${renderHistogramSvg(d)}
+            <div data-histogram-slot>${renderHistogramSvg(d)}</div>
             <div class="histogram-stats">
               <span>${esc(activePhoto.exif)}</span>
               <span>16-bit</span>
@@ -470,8 +474,8 @@
 
         <div class="viewer-canvas ${state.viewerBg === 'mid' ? 'bg-mid' : state.viewerBg === '50' ? 'bg-50' : ''}">
           <div class="photo-stage-frame" data-ba-frame>
-            <img src="${activePhoto.src}" alt="${esc(activePhoto.filename)} edited" style="filter:${filterCss}">
-            ${vigAlpha > 0 ? `<div style="position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 90px rgba(0,0,0,${vigAlpha.toFixed(2)})"></div>` : ''}
+            <img src="${activePhoto.src}" alt="${esc(activePhoto.filename)} edited" data-develop-img style="filter:${filterCss}">
+            <div data-develop-vignette style="position:absolute;inset:0;pointer-events:none;box-shadow:${vigAlpha > 0 ? `inset 0 0 90px rgba(0,0,0,${vigAlpha.toFixed(2)})` : 'none'}"></div>
             ${state.beforeAfter ? `
               <div class="ba-before-layer" style="clip-path: inset(0 ${100 - state.splitPos}% 0 0)">
                 <img src="${activePhoto.src}" alt="${esc(activePhoto.filename)} original">
@@ -608,6 +612,7 @@
             `).join('')}
           </div>
         </div>
+        ${state.nlOpen ? renderNlDock(state) : ''}
       </main>
 
       ${renderFilmstrip(state)}
@@ -653,21 +658,22 @@
           </div>
           <div class="toolbar-group">
             ${activeLayer.likeness ? `<span class="chip chip-ok"><span class="dot dot-ok"></span>${esc(activeLayer.likeness.label)}</span>` : ''}
-            <span class="chip mono">${activeLayer.visible ? `${activeLayer.opacity}%` : 'Hidden'}</span>
+            <span class="chip mono" data-active-layer-opacity>${activeLayer.visible ? `${activeLayer.opacity}%` : 'Hidden'}</span>
           </div>
         </div>
 
         <div class="viewer-canvas">
           <div class="photo-stage-frame">
-            <img src="${photo.src}" alt="${esc(photo.filename)}"
+            <img src="${photo.src}" alt="${esc(photo.filename)}" data-composite-img
               style="filter:${relightLayer && relightLayer.visible ? `brightness(${(1 + relightLayer.opacity * 0.0018).toFixed(3)}) sepia(${(relightLayer.opacity * 0.0015).toFixed(3)})` : 'none'}">
             ${aiLayer && aiLayer.visible ? `
-              <div style="position:absolute;top:10%;right:8%;width:16%;height:14%;border:1.5px dashed var(--pg-accent-line);border-radius:4px;background:rgba(78,184,196,${(aiLayer.opacity / 100 * 0.16).toFixed(2)});pointer-events:none">
-                <span style="position:absolute;bottom:-22px;right:0;padding:1px 6px;background:var(--pg-ground);border:1px solid var(--pg-accent-line);border-radius:4px;font-size:11px;color:var(--pg-text);white-space:nowrap">AI patch · ${aiLayer.opacity}%</span>
+              <div data-ai-patch style="position:absolute;top:10%;right:8%;width:16%;height:14%;border:1.5px dashed var(--pg-accent-line);border-radius:4px;background:rgba(78,184,196,${(aiLayer.opacity / 100 * 0.16).toFixed(2)});pointer-events:none">
+                <span data-ai-patch-label style="position:absolute;bottom:-22px;right:0;padding:1px 6px;background:var(--pg-ground);border:1px solid var(--pg-accent-line);border-radius:4px;font-size:11px;color:var(--pg-text);white-space:nowrap">AI patch · ${aiLayer.opacity}%</span>
               </div>
             ` : ''}
           </div>
         </div>
+        ${state.nlOpen ? renderNlDock(state) : ''}
       </main>
 
       <aside class="panel-right" aria-label="Layers panel">
@@ -687,7 +693,7 @@
                 </div>
                 <div class="layer-row">
                   <span class="section-meta">${esc(l.type)} · ${esc(l.blend)}</span>
-                  <span class="mono section-meta">${l.opacity}%</span>
+                  <span class="mono section-meta" data-layer-opacity-row="${l.id}">${l.opacity}%</span>
                 </div>
               </div>
             `).join('')}
@@ -891,6 +897,9 @@
   }
 
   window.PG_VIEWS = {
+    buildFilterCss,
+    renderHistogramSvg,
+    formatSliderValue,
     renderApp(state) {
       if (state.view === 'gallery') {
         return `<div class="gallery-page ${state.capture ? 'is-capture' : ''}">${renderClientGalleryInner(state)}</div>`;
