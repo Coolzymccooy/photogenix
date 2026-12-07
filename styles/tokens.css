@@ -1,0 +1,45 @@
+/* PhotoGenix Design Tokens — docs/PRODUCT_DESIGN_SYSTEM.md
+ * Strictly achromatic neutral ramp (R=G=B) so studio chrome never tints photos.
+ */
+:root {
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --pg-ground: #141414;
+  --pg-viewer: #181818;
+  --pg-pane: #1E1E1E;
+  --pg-sunken: #282828;
+  --pg-elevated: #333333;
+  --pg-hairline: #383838;
+  --pg-hairline-strong: #757575;
+
+  --pg-text: #F2F2F2;
+  --pg-text-2: #C8C8C8;
+  --pg-text-3: #9E9E9E;
+
+  --pg-accent: #146E78;
+  --pg-accent-hover: #1A818C;
+  --pg-accent-line: #4EB8C4;
+  --pg-accent-tint: #162E32;
+
+  --pg-ok: #5CC97B;
+  --pg-warn: #E5B23A;
+  --pg-danger: #B83232;
+  --pg-danger-text: #F27979;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
+
+  --dur-fast: 140ms;
+  --dur-med: 200ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -31,35 +31,38 @@ export const GalleryStrip: React.FC<GalleryStripProps> = ({
   onRemove,
 }) => {
   return (
-    <div className="w-full shrink-0 border-t border-line bg-base p-4 relative z-40">
-      <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-2">
-        {/* Upload options */}
-        <div className="flex items-center gap-2 mr-2">
+    <div className="w-full shrink-0 border-t border-line bg-pane px-4 py-2.5 relative z-40">
+      <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-2 mr-1">
           <button
+            type="button"
             onClick={onAddFolder}
-            className="w-16 h-16 rounded-xl border border-line bg-card hover:bg-card/80 transition flex flex-col items-center justify-center gap-1 text-white/80"
-            title="Add a folder"
+            className="h-14 px-3 rounded-sm border border-line bg-sunken hover:bg-elevated transition-colors flex flex-col items-center justify-center gap-1 text-pg-text-2 hover:text-pg-text"
+            aria-label="Add folder"
           >
-            <FolderInput size={18} />
-            <span className="text-[8px] font-bold tracking-widest">ADD_FOLDER</span>
+            <FolderInput size={16} />
+            <span className="text-[11px] font-medium">Folder</span>
           </button>
 
           <button
+            type="button"
             onClick={onAddImage}
-            className="w-16 h-16 rounded-xl border border-line bg-card hover:bg-card/80 transition flex flex-col items-center justify-center gap-1 text-white/80"
-            title="Add images (JPG/PNG/RAW)"
+            className="h-14 px-3 rounded-sm border border-line bg-sunken hover:bg-elevated transition-colors flex flex-col items-center justify-center gap-1 text-pg-text-2 hover:text-pg-text"
+            aria-label="Add photos"
           >
-            <ImageIcon size={18} />
-            <span className="text-[8px] font-bold tracking-widest">ADD_IMG</span>
+            <ImageIcon size={16} />
+            <span className="text-[11px] font-medium">Photos</span>
           </button>
 
           <button
-            onClick={onAddVideo}
-            className="w-16 h-16 rounded-xl border border-line bg-card hover:bg-card/80 transition flex flex-col items-center justify-center gap-1 text-white/80"
-            title="Add videos"
+            type="button"
+            disabled
+            title="Video support is coming soon"
+            aria-label="Add video — coming soon"
+            className="h-14 px-3 rounded-sm border border-line bg-sunken opacity-50 cursor-not-allowed flex flex-col items-center justify-center gap-1 text-pg-text-3"
           >
-            <Video size={18} />
-            <span className="text-[8px] font-bold tracking-widest">ADD_VID</span>
+            <Video size={16} />
+            <span className="text-[11px] font-medium">Video soon</span>
           </button>
         </div>
 
@@ -80,8 +83,8 @@ export const GalleryStrip: React.FC<GalleryStripProps> = ({
               <button
                 onClick={(e) => onSelect(item.id, (e as any).shiftKey || (e as any).metaKey || (e as any).ctrlKey)}
                 className={[
-                  "w-16 h-16 rounded-xl overflow-hidden border transition relative",
-                  isSelected ? "border-signal ring-1 ring-signal/40" : "border-line hover:border-white/20",
+                  "w-16 h-16 rounded-sm overflow-hidden border transition-colors relative",
+                  isSelected ? "border-accent-line ring-1 ring-accent-line" : "border-line hover:border-line-strong",
                 ].join(" ")}
                 title={(item as any).name || (item as any).fileName || "asset"}
               >
@@ -103,50 +106,46 @@ export const GalleryStrip: React.FC<GalleryStripProps> = ({
                     <img src={displayUrl} className="w-full h-full object-cover" alt="" />
                   )
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-black/30">
-                    {isRaw ? <Binary size={18} className="text-white/70" /> : <Upload size={18} className="text-white/70" />}
+                  <div className="w-full h-full flex items-center justify-center bg-sunken">
+                    {isRaw ? <Binary size={18} className="text-pg-text-2" /> : <Upload size={18} className="text-pg-text-2" />}
                   </div>
                 )}
 
-                {/* RAW badge */}
                 {isRaw && (
-                  <div className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 border border-white/10">
-                    <span className="text-[8px] font-mono font-bold tracking-widest text-white/90">RAW</span>
+                  <div className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-sm bg-ground/90 border border-line">
+                    <span className="text-[11px] font-mono font-medium text-pg-text">RAW</span>
                   </div>
                 )}
 
-                {/* status overlay */}
                 {(isProcessing || isDeveloping) && (
-                  <div className="absolute inset-0 bg-black/55 flex items-center justify-center z-10">
-                    <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-black/60 border border-white/10">
-                      <div className="w-2 h-2 rounded-full bg-signal animate-pulse" />
-                      <span className="text-[8px] font-mono font-bold tracking-widest text-white/90">
-                        {isDeveloping ? "NEURAL_DEV" : "SYNCING"}
-                      </span>
-                    </div>
+                  <div className="absolute inset-0 bg-ground/75 flex items-center justify-center z-10">
+                    <span className="text-[11px] font-medium text-pg-text px-1.5 py-0.5 rounded-sm bg-pane border border-line">
+                      {isDeveloping ? "RAW…" : "Working"}
+                    </span>
                   </div>
                 )}
 
                 {status === "done" && (
                   <div className="absolute top-1 left-1">
-                    <Check size={12} className="text-emerald-400 drop-shadow" />
+                    <Check size={12} className="text-ok" />
                   </div>
                 )}
 
                 {status === "error" && (
-                  <div className="absolute inset-0 bg-red-950/40 flex items-center justify-center border-2 border-red-500/40 z-10">
-                    <X size={12} className="text-red-400" />
+                  <div className="absolute inset-0 bg-danger/40 flex items-center justify-center border border-danger-text z-10">
+                    <X size={12} className="text-danger-text" />
                   </div>
                 )}
               </button>
 
               <button
+                type="button"
+                aria-label="Remove photo"
                 onClick={(e) => {
                   e.stopPropagation();
                   onRemove(item.id);
                 }}
-                className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-base border border-line text-white/70 flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow-xl"
-                title="Remove"
+                className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-ground border border-line-strong text-pg-text-2 hover:text-pg-text flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <X size={10} />
               </button>
@@ -156,9 +155,9 @@ export const GalleryStrip: React.FC<GalleryStripProps> = ({
       </div>
 
       {selectedIds.length > 1 && (
-        <div className="absolute -top-10 left-4 bg-signal px-3 py-1 rounded-xl flex items-center gap-2 shadow-2xl animate-in slide-in-from-bottom-2">
-          <span className="text-[9px] font-mono font-bold text-white tracking-widest">
-            {selectedIds.length}_ASSETS_SELECTED
+        <div className="absolute -top-9 left-4 bg-accent px-3 py-1 rounded-pill flex items-center gap-2">
+          <span className="text-[11px] font-medium text-white tabular-nums">
+            {selectedIds.length} photos selected
           </span>
         </div>
       )}

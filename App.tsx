@@ -22,13 +22,13 @@ import { Button } from './components/ui/Button';
 
 import {
   transformImage,
-  transformVideoMock,
   superProcess,
   healSpot,
   applyWatermark,
   developRawFile,
   localProcess,
 } from './services/geminiService';
+import { listenMenuAction } from './services/desktopBridge';
 
 import { AuthService, UserProfile } from './services/authService';
 import { StorageService } from './services/storageService';
@@ -88,7 +88,8 @@ const App: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
   const [activeMediaType, setActiveMediaType] = useState<MediaType>('image');
-  const [loadingMessage, setLoadingMessage] = useState("DECODING_STREAM...");
+  const [loadingMessage, setLoadingMessage] = useState("Loading workspace…");
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [lastOpTime, setLastOpTime] = useState(0);
   const [spotRadius, setSpotRadius] = useState(15);
 
@@ -182,9 +183,9 @@ const App: React.FC = () => {
         const historyItem: HistoryItem = {
           id: Date.now().toString() + rawItem.id,
           url: developed.developedUrl,
-          prompt: 'RAW_DEVELOPMENT',
+          prompt: 'RAW development',
           timestamp: Date.now(),
-          toolLabel: 'NEURAL_DEVELOP'
+          toolLabel: 'RAW develop'
         };
 
         setItems(prev => prev.map(p => p.id === rawItem.id ? {
@@ -195,7 +196,9 @@ const App: React.FC = () => {
           checkpoints: [historyItem]
         } : p));
       } catch (err) {
+        const msg = err instanceof Error ? err.message : "RAW development failed";
         console.error("RAW Development Failed:", rawItem.id, err);
+        setStatusError(msg);
         setItems(prev => prev.map(p => p.id === rawItem.id ? { ...p, status: 'error' } : p));
       }
     });
@@ -279,8 +282,13 @@ const App: React.FC = () => {
     setIsDragOver(false);
     const files = Array.from(e.dataTransfer.files);
     if (files.length > 0) {
-      const hasVideo = files.some(f => f.type.startsWith('video/'));
-      processFiles(files, hasVideo ? 'video' : 'image');
+      const imageFiles = files.filter(f => !f.type.startsWith('video/'));
+      if (imageFiles.length < files.length) {
+        setStatusError("Video editing is coming soon — only photo files were imported.");
+      }
+      if (imageFiles.length > 0) {
+        processFiles(imageFiles, 'image');
+      }
     }
   }, [processFiles]);
 
@@ -324,21 +332,53 @@ const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handler);
   }, [currentItem, handleAddFile]);
 
+  // Native Tauri / Electron menu listeners
+  useEffect(() => {
+    let active = true;
+    let cleanupImport: (() => void) | undefined;
+    let cleanupExport: (() => void) | undefined;
+
+    listenMenuAction('menu-import-images', () => {
+      if (active) void handleAddFile('image');
+    }).then((fn) => {
+      cleanupImport = fn;
+    });
+
+    listenMenuAction('menu-export', () => {
+      if (!active) return;
+      const url = currentItem?.processedUrl || currentItem?.originalUrl;
+      if (url) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `photogenix_${currentItem?.id || 'export'}.jpg`;
+        a.click();
+      }
+    }).then((fn) => {
+      cleanupExport = fn;
+    });
+
+    return () => {
+      active = false;
+      cleanupImport?.();
+      cleanupExport?.();
+    };
+  }, [currentItem]);
+
   const handleProcess = async (instruction: string, toolLabel: string, isBatch: boolean, extra?: any) => {
     const targets = isBatch ? items.filter(i => selectedIds.includes(i.id)) : [currentItem].filter(Boolean) as ProjectItem[];
     if (targets.length === 0 || isProcessing) return;
 
+    setStatusError(null);
     setIsProcessing(true);
 
     // Determine if this is a local (Sharp) or AI (Gemini) operation
     const isLocal = LOCAL_TOOLS.has(activeTool);
-    const toolMode = isLocal ? 'LOCAL' : 'AI';
     setLoadingMessage(
       isBatch
-        ? `${toolMode}_BATCH [${targets.length}_FILES]...`
+        ? `Processing ${targets.length} photos (${toolLabel})…`
         : isLocal
-          ? `LOCAL_PROCESSING [${toolLabel}]...`
-          : `AI_PROCESSING [${toolLabel}]...`
+          ? `Applying ${toolLabel} locally…`
+          : `Running ${toolLabel}…`
     );
 
     const startTime = Date.now();
@@ -370,7 +410,7 @@ const App: React.FC = () => {
                 ? await superProcess(sourceUrl)
                 : await transformImage(sourceUrl, instruction);
           } else {
-            resultUrl = await transformVideoMock(sourceUrl);
+            throw new Error("Video processing is coming soon and is currently disabled.");
           }
 
           const resp = await fetch(resultUrl);
@@ -410,7 +450,7 @@ const App: React.FC = () => {
   const handleCoordinateSelect = useCallback(async (x: number, y: number) => {
     if (!currentItem || activeTool !== 'spot-heal-pro' || isProcessing) return;
     setIsProcessing(true);
-    setLoadingMessage(`RECONSTRUCTING_AREA...`);
+    setLoadingMessage("Healing selected area…");
     try {
       const sourceUrl = currentItem.processedUrl || currentItem.originalUrl;
       const result = await healSpot(sourceUrl, x, y, spotRadius);
@@ -419,7 +459,7 @@ const App: React.FC = () => {
       const blob = await resp.blob();
       await StorageService.persistBlob(currentItem.id, 'proc', blob);
 
-      const historyItem = { id: Date.now().toString(), url: result, prompt: `Manual Heal @ ${x.toFixed(1)}%, ${y.toFixed(1)}%`, timestamp: Date.now(), toolLabel: 'SPOT_HEAL' };
+      const historyItem = { id: Date.now().toString(), url: result, prompt: `Spot heal @ ${x.toFixed(1)}%, ${y.toFixed(1)}%`, timestamp: Date.now(), toolLabel: 'Spot heal' };
       setItems(prev => prev.map(p => p.id === currentItem.id ? { ...p, processedUrl: result, history: [...p.history, historyItem], checkpoints: [...p.checkpoints, historyItem], status: 'done' } : p));
     } catch (e) {
       console.error("Heal failed", e);
@@ -430,21 +470,23 @@ const App: React.FC = () => {
 
   const RenderWorkspace = () => {
     if (!sessionReady) return (
-      <div className="flex flex-col items-center gap-4 font-mono">
-        <Binary size={48} className="text-signal animate-pulse" />
-        <span className="text-signal text-[10px] tracking-[0.4em] uppercase">NEURAL_BUFFER_READYING...</span>
+      <div className="flex flex-col items-center gap-3 font-sans">
+        <Binary size={32} className="text-accent-line" />
+        <span className="text-pg-text-2 text-xs">Loading workspace…</span>
       </div>
     );
 
     if (!currentItem) return (
       <div className="flex flex-col items-center justify-center p-12 text-center">
-        <div
-          className="p-20 border border-line bg-surface/10 rounded-sm flex flex-col items-center group cursor-pointer hover:bg-surface/30 transition-all border-dashed"
+        <button
+          type="button"
+          className="px-16 py-12 border border-dashed border-line-strong bg-pane rounded-md flex flex-col items-center gap-3 hover:bg-elevated transition-colors"
           onClick={() => handleAddFile('image')}
         >
-          <PackageOpen size={64} className="text-zinc-800 mb-8" />
-          <span className="uppercase tracking-[0.6em] text-[10px] text-zinc-600 font-bold">INJECT_DATA_STREAM</span>
-        </div>
+          <PackageOpen size={40} className="text-pg-text-3" />
+          <span className="text-sm font-medium text-pg-text">Import photos</span>
+          <span className="text-xs text-pg-text-3">JPEG, PNG, TIFF, or camera RAW</span>
+        </button>
       </div>
     );
 
@@ -475,10 +517,10 @@ const App: React.FC = () => {
       onDrop={handleDrop}
     >
       {isDragOver && (
-        <div className="absolute inset-0 z-[200] bg-base/90 backdrop-blur-sm flex items-center justify-center pointer-events-none">
-          <div className="border-2 border-dashed border-signal rounded-sm p-16 text-center animate-pulse">
-            <PackageOpen size={64} className="text-signal mx-auto mb-4" />
-            <span className="text-signal text-xs font-mono uppercase tracking-[0.4em] font-bold">DROP_FILES_TO_IMPORT</span>
+        <div className="absolute inset-0 z-[200] bg-ground/90 flex items-center justify-center pointer-events-none">
+          <div className="border-2 border-dashed border-accent-line rounded-md p-12 text-center bg-pane">
+            <PackageOpen size={44} className="text-accent-line mx-auto mb-3" />
+            <span className="text-pg-text text-sm font-medium">Drop photos to import</span>
           </div>
         </div>
       )}
@@ -504,46 +546,59 @@ const App: React.FC = () => {
             selectedCount={selectedIds.length}
           />
 
-          <main className="flex-1 flex flex-col min-w-0 bg-[#010101] relative">
-            <header className="h-16 bg-surface border-b border-line flex items-center justify-between px-6 shrink-0 z-40">
-              <div className="flex gap-2">
+          <main className="flex-1 flex flex-col min-w-0 bg-viewer relative">
+            <header className="h-10 bg-ground border-b border-line flex items-center justify-between px-4 shrink-0 z-40">
+              <div className="flex items-center gap-2">
                 <Button variant="secondary" size="sm" onClick={() => setIsReviewOpen(true)} disabled={items.length === 0}>
-                  REVIEW_SESSION
+                  Review session
                 </Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => setIsCreationOpen(true)}
-                  icon={<Sparkles size={14} className="text-signal" />}
+                  icon={<Sparkles size={13} className="text-accent-line" />}
                 >
-                  CREATOR_STUDIO
+                  Creator studio
                 </Button>
               </div>
-              <div className="flex items-center gap-4">
-                <div className="hidden lg:flex items-center gap-6 px-4 py-1.5 bg-base border border-line rounded-sm font-mono">
-                  <div className="flex items-center gap-2 text-zinc-500">
-                    <Cpu size={12} className="text-signal" />
-                    <span className="text-[10px] uppercase">{lastOpTime > 0 ? `${lastOpTime}ms` : 'STABLE'}</span>
-                  </div>
+              <div className="flex items-center gap-3">
+                <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 bg-pane border border-line rounded-sm font-mono tabular-nums">
+                  <Cpu size={12} className="text-accent-line" />
+                  <span className="text-[11px] text-pg-text-2">{lastOpTime > 0 ? `${lastOpTime} ms` : 'Ready'}</span>
                 </div>
                 <div className="flex gap-1">
                   <button
+                    type="button"
+                    aria-label="Toggle AI lens inspection"
+                    aria-pressed={isLensOpen}
                     onClick={() => setIsLensOpen(!isLensOpen)}
-                    className={`p-2 rounded-sm border transition-all ${isLensOpen ? 'bg-signal text-white' : 'bg-base text-zinc-500 border-line hover:text-white'}`}
+                    className={`w-7 h-7 flex items-center justify-center rounded-sm border transition-colors ${isLensOpen ? 'bg-accent-tint text-accent-line border-accent-line' : 'bg-pane text-pg-text-2 border-line hover:text-pg-text hover:bg-elevated'}`}
                   >
-                    <Scan size={18} />
+                    <Scan size={15} />
                   </button>
                   <button
+                    type="button"
+                    aria-label="Open help panel"
+                    aria-pressed={isHelpOpen}
                     onClick={() => setIsHelpOpen(!isHelpOpen)}
-                    className="p-2 rounded-sm border bg-base text-zinc-500 border-line hover:text-white"
+                    className="w-7 h-7 flex items-center justify-center rounded-sm border bg-pane text-pg-text-2 border-line hover:text-pg-text hover:bg-elevated transition-colors"
                   >
-                    <HelpCircle size={18} />
+                    <HelpCircle size={15} />
                   </button>
                 </div>
               </div>
             </header>
 
-            <div className="flex-1 relative flex items-center justify-center overflow-hidden bg-black">
+            {statusError && (
+              <div role="alert" className="px-4 py-2 bg-pane border-b border-line flex items-center justify-between gap-3 text-xs text-danger-text">
+                <span>{statusError}</span>
+                <button type="button" onClick={() => setStatusError(null)} className="text-pg-text-2 hover:text-pg-text underline">
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            <div className="flex-1 relative flex items-center justify-center overflow-hidden bg-viewer">
               {RenderWorkspace()}
               {isLensOpen && currentItem?.mediaType === 'image' && (
                 <AILens imageUrl={currentItem.processedUrl || currentItem.originalUrl} isOpen={isLensOpen} onClose={() => setIsLensOpen(false)} />

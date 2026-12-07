@@ -20,7 +20,7 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
   beforeImage,
   afterImage,
   isProcessing = false,
-  processingMessage = "COMPUTING...",
+  processingMessage = "Processing…",
   isCoordinateMode = false,
   onCoordinateSelect,
   spotRadius = 15,
@@ -128,7 +128,7 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
       <div 
         ref={containerRef}
         key={internalAfter} 
-        className={`relative max-w-full max-h-full select-none overflow-hidden rounded-sm group transform-gpu shadow-2xl bg-[#020202] ${isCoordinateMode ? 'cursor-none border border-signal/40' : 'cursor-default'}`}
+        className={`relative max-w-full max-h-full select-none overflow-hidden rounded-sm group transform-gpu bg-ground border border-line ${isCoordinateMode ? 'cursor-none border-accent-line' : 'cursor-default'}`}
         style={{ 
           aspectRatio: computedAspectRatio || 'auto',
           width: computedAspectRatio ? 'auto' : '100%',
@@ -194,8 +194,8 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
           className="absolute top-0 bottom-0 w-px bg-white/40 z-20" 
           style={{ left: `${sliderPosition}%`, transform: 'translateZ(0)' }}
         >
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 bg-black/60 backdrop-blur-md text-white rounded-full border border-white/10 shadow-2xl flex items-center justify-center cursor-col-resize z-30">
-              <GripVertical size={18} className="opacity-50" />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 bg-ground text-pg-text rounded-full border border-line-strong flex items-center justify-center cursor-col-resize z-30">
+              <GripVertical size={15} />
           </div>
         </div>
 
@@ -205,83 +205,86 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
             style={{ left: mousePos.x, top: mousePos.y, transform: 'translate(-50%, -50%) translateZ(0)' }}
           >
              <div className="relative">
-                <div 
-                  className="absolute border border-signal bg-signal/5 rounded-full animate-pulse-slow"
+                <div
+                  className="absolute border border-accent-line bg-accent-tint/30 rounded-full"
                   style={{ width: spotRadius * 2, height: spotRadius * 2, left: -spotRadius, top: -spotRadius }}
                 ></div>
                 <div className="absolute w-2 h-2 border border-white/40 rounded-full"></div>
-                <Crosshair size={24} className="text-signal relative z-10 drop-shadow-[0_0_8px_rgba(99,102,241,0.8)]" />
-                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 bg-signal px-2 py-0.5 rounded-sm shadow-xl">
-                   <span className="text-[7px] font-mono text-white tracking-[0.2em] uppercase font-bold">READY_TO_HEAL</span>
+                <Crosshair size={20} className="text-accent-line relative z-10" />
+                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 bg-ground border border-accent-line px-2 py-0.5 rounded-sm">
+                   <span className="text-[11px] font-medium text-pg-text whitespace-nowrap">Click to heal</span>
                 </div>
              </div>
           </div>
         )}
 
-        <div className="absolute bottom-6 left-6 bg-black/80 text-zinc-500 text-[8px] font-mono px-3 py-1.5 rounded-sm border border-line uppercase tracking-[0.3em] z-30 opacity-80">
-          SOURCE_RAW
+        <div className="absolute bottom-3 left-3 bg-ground/90 text-pg-text text-[11px] font-medium px-2.5 py-1 rounded-sm border border-line z-30">
+          Original
         </div>
-        <div className="absolute bottom-6 right-6 bg-signal text-white text-[8px] font-mono px-3 py-1.5 rounded-sm border border-white/10 uppercase tracking-[0.3em] z-30">
-          NEURAL_MASTER
+        <div className="absolute bottom-3 right-3 bg-ground/90 text-pg-text text-[11px] font-medium px-2.5 py-1 rounded-sm border border-accent-line z-30">
+          Edited
         </div>
       </div>
 
-      {/* RESTORED: VIEW CONTROLS HUD */}
       <div className="absolute top-4 right-4 z-50 flex flex-col gap-2">
-        <div className="flex bg-black/80 backdrop-blur-md border border-white/10 rounded-sm overflow-hidden p-1 shadow-2xl">
-          <button 
-            onClick={() => setIsExpanded(!isExpanded)} 
-            className="p-2 text-zinc-400 hover:text-white transition-colors"
-            title={isExpanded ? "Reduce View" : "Expand View"}
+        <div className="flex bg-pane border border-line rounded-sm overflow-hidden p-1">
+          <button
+            type="button"
+            onClick={() => setIsExpanded(!isExpanded)}
+            className="w-7 h-7 flex items-center justify-center text-pg-text-2 hover:text-pg-text transition-colors"
+            aria-label={isExpanded ? "Exit full screen" : "Expand view"}
           >
-            {isExpanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+            {isExpanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
         </div>
 
-        <div className="flex flex-col bg-black/80 backdrop-blur-md border border-white/10 rounded-sm overflow-hidden p-1 shadow-2xl gap-1">
-          <button 
-            onClick={() => changeZoom(0.25)} 
-            className="p-2 text-zinc-400 hover:text-white transition-colors border-b border-white/5"
-            title="Increase View Scale"
+        <div className="flex flex-col bg-pane border border-line rounded-sm overflow-hidden p-1 gap-1">
+          <button
+            type="button"
+            onClick={() => changeZoom(0.25)}
+            className="w-7 h-7 flex items-center justify-center text-pg-text-2 hover:text-pg-text transition-colors border-b border-line"
+            aria-label="Zoom in"
           >
-            <ZoomIn size={18} />
+            <ZoomIn size={15} />
           </button>
-          <div className="py-1 text-[8px] font-mono text-signal text-center font-bold">
+          <div className="py-1 text-[11px] font-mono tabular-nums text-pg-text text-center font-medium">
             {Math.round(zoom * 100)}%
           </div>
-          <button 
-            onClick={() => changeZoom(-0.25)} 
-            className="p-2 text-zinc-400 hover:text-white transition-colors border-t border-white/5"
-            title="Decrease View Scale"
+          <button
+            type="button"
+            onClick={() => changeZoom(-0.25)}
+            className="w-7 h-7 flex items-center justify-center text-pg-text-2 hover:text-pg-text transition-colors border-t border-line"
+            aria-label="Zoom out"
           >
-            <ZoomOut size={18} />
+            <ZoomOut size={15} />
           </button>
-          <button 
-            onClick={() => setZoom(1)} 
-            className="p-2 text-zinc-500 hover:text-signal transition-colors border-t border-white/5"
-            title="Reset View Scale"
+          <button
+            type="button"
+            onClick={() => setZoom(1)}
+            className="w-7 h-7 flex items-center justify-center text-pg-text-3 hover:text-accent-line transition-colors border-t border-line"
+            aria-label="Reset zoom"
           >
-            <RotateCcw size={14} className="mx-auto" />
+            <RotateCcw size={13} />
           </button>
         </div>
       </div>
 
       {isProcessing && (
-        <div className="absolute inset-0 z-[80] flex flex-col items-center justify-center bg-zinc-950/80 backdrop-blur-xl transition-all duration-300">
-            <div className="relative w-64 h-1 bg-zinc-900 rounded-full overflow-hidden mb-6">
-                <div className="absolute top-0 left-0 h-full bg-signal animate-progressBar w-1/2"></div>
+        <div className="absolute inset-0 z-[80] flex flex-col items-center justify-center bg-ground/85">
+            <div className="relative w-56 h-1 bg-sunken rounded-full overflow-hidden mb-4">
+                <div className="absolute top-0 left-0 h-full bg-accent-line animate-progressBar w-1/2"></div>
             </div>
-            <div className="flex items-center gap-3">
-                <Binary size={16} className="text-signal animate-pulse" />
-                <span className="text-signal font-mono text-[10px] tracking-[0.4em] uppercase font-bold">{processingMessage}</span>
+            <div className="flex items-center gap-2">
+                <Binary size={15} className="text-accent-line" />
+                <span className="text-pg-text text-xs font-medium">{processingMessage}</span>
             </div>
         </div>
       )}
 
       {isHealing && (
-          <div className="absolute inset-0 z-[85] flex flex-col items-center justify-center bg-black/60 backdrop-blur-sm transition-all duration-300">
-              <Loader2 size={24} className="text-signal animate-spin mb-2" />
-              <span className="text-signal font-mono text-[8px] uppercase tracking-widest">Re-pinning_Binary...</span>
+          <div className="absolute inset-0 z-[85] flex flex-col items-center justify-center bg-ground/75">
+              <Loader2 size={20} className="text-accent-line animate-spin mb-2" />
+              <span className="text-pg-text text-xs">Restoring image…</span>
           </div>
       )}
 

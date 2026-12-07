@@ -34,8 +34,31 @@ const API_KEY = (import.meta as any).env?.VITE_APP_API_KEY || "";
 
 // Builds absolute URL if API_BASE is set, otherwise keeps relative (local dev proxy)
 function apiUrl(path: string) {
-  if (!API_BASE) return path;
-  return `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  const withApi = normalized.startsWith("/api/") ? normalized : `/api${normalized}`;
+  if (!API_BASE) return withApi;
+  return `${API_BASE}${withApi}`;
+}
+
+export interface RawDiagResult {
+  ready: boolean;
+  missing: string[];
+  message: string;
+  deps: {
+    dcraw: boolean;
+    magick: boolean;
+    convert: boolean;
+    imageMagickBinary: string | null;
+  };
+}
+
+export async function checkRawDiag(): Promise<RawDiagResult> {
+  const r = await fetch(apiUrl("/api/raw/diag"), { headers: { ...authHeaders() } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j?.ok === false) {
+    throw new Error(j?.error || `HTTP_${r.status}`);
+  }
+  return j.data as RawDiagResult;
 }
 
 function authHeaders(): Record<string, string> {
@@ -53,7 +76,7 @@ async function postJson<T>(path: string, body: any): Promise<T> {
 
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j?.ok === false) {
-    throw new Error(j?.error || `HTTP_${r.status}`);
+    throw new Error(j?.details?.message || j?.error || `HTTP_${r.status}`);
   }
   return j.data as T;
 }
@@ -66,7 +89,7 @@ async function postForm<T>(path: string, form: FormData): Promise<T> {
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j?.ok === false) {
-    throw new Error(j?.error || `HTTP_${r.status}`);
+    throw new Error(j?.details?.message || j?.error || `HTTP_${r.status}`);
   }
   return j.data as T;
 }

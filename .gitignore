@@ -100,3 +100,13 @@ ios/
 *.apk
 *.aab
 
+# ===========================
+# RUST / TAURI / WASM BUILD
+# ===========================
+target/
+src-tauri/target/
+src-tauri/gen/
+engine/target/
+engine/pkg/
+
+
