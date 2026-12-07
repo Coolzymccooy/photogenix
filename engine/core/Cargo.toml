@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 description = "Pure Rust non-destructive 16-bit linear photo engine (native + WASM)"
 
+[[bin]]
+name = "engine_parity_cli"
+path = "src/parity_cli.rs"
+
 [features]
 default = []
 # Real LibRaw bindings (compiled via rsraw-sys on native targets).

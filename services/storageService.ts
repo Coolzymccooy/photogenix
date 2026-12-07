@@ -12,9 +12,8 @@ const urlRegistry = new Map<string, string>();
  * Revoke all blob URLs for a given item (cleanup on removal)
  */
 function revokeItemUrls(id: string) {
-  for (const type of ['orig', 'proc'] as const) {
-    const key = `${id}_${type}`;
-    if (urlRegistry.has(key)) {
+  for (const key of Array.from(urlRegistry.keys())) {
+    if (key.startsWith(`${id}_`)) {
       URL.revokeObjectURL(urlRegistry.get(key)!);
       urlRegistry.delete(key);
     }
@@ -77,6 +76,53 @@ export const StorageService = {
     } catch (e) {
       return null;
     }
+  },
+
+  persistVariantBlob: async (id: string, variantId: string, blob: Blob): Promise<void> => {
+    try {
+      const db = await StorageService.openDB();
+      const tx = db.transaction([BLOB_STORE_NAME], 'readwrite');
+      const store = tx.objectStore(BLOB_STORE_NAME);
+      const key = `${id}_var_${variantId}`;
+      store.put(blob, key);
+
+      if (urlRegistry.has(key)) {
+        URL.revokeObjectURL(urlRegistry.get(key)!);
+      }
+      urlRegistry.set(key, URL.createObjectURL(blob));
+
+      return new Promise((res, rej) => {
+        tx.oncomplete = () => res();
+        tx.onerror = () => rej(tx.error);
+      });
+    } catch (e) {
+      console.error("Variant persistence error", e);
+    }
+  },
+
+  getVariantBlob: async (id: string, variantId: string): Promise<Blob | null> => {
+    try {
+      const db = await StorageService.openDB();
+      const tx = db.transaction([BLOB_STORE_NAME], 'readonly');
+      const store = tx.objectStore(BLOB_STORE_NAME);
+      return new Promise((res) => {
+        const req = store.get(`${id}_var_${variantId}`);
+        req.onsuccess = () => res(req.result || null);
+        req.onerror = () => res(null);
+      });
+    } catch {
+      return null;
+    }
+  },
+
+  rescueVariantUrl: async (id: string, variantId: string): Promise<string | null> => {
+    const key = `${id}_var_${variantId}`;
+    if (urlRegistry.has(key)) return urlRegistry.get(key)!;
+    const blob = await StorageService.getVariantBlob(id, variantId);
+    if (!blob) return null;
+    const url = URL.createObjectURL(blob);
+    urlRegistry.set(key, url);
+    return url;
   },
 
   /**
@@ -148,16 +194,25 @@ export const StorageService = {
         const origUrl = await StorageService.rescueUrl(item.id, 'orig');
         const procUrl = await StorageService.rescueUrl(item.id, 'proc');
         const nextOriginalUrl = origUrl || item.originalUrl;
-        const nextProcessedUrl = procUrl || item.processedUrl;
-        const nextVariants = item.variants?.map((v) => {
-          if (v.kind === 'original') {
-            return { ...v, url: nextOriginalUrl };
-          }
-          if (procUrl && v.id === item.activeVariantId) {
-            return { ...v, url: procUrl };
-          }
-          return v;
-        });
+
+        const nextVariants = item.variants
+          ? await Promise.all(
+              item.variants.map(async (v) => {
+                if (v.kind === 'original') {
+                  return { ...v, url: nextOriginalUrl };
+                }
+                const varUrl = await StorageService.rescueVariantUrl(item.id, v.id);
+                return varUrl ? { ...v, url: varUrl } : v;
+              })
+            )
+          : undefined;
+
+        const activeVar = nextVariants?.find((v) => v.id === item.activeVariantId);
+        const nextProcessedUrl = nextVariants
+          ? activeVar && activeVar.kind !== 'original'
+            ? activeVar.url
+            : null
+          : procUrl || item.processedUrl;
 
         return {
           ...item,

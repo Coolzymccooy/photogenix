@@ -149,6 +149,25 @@ mod tests {
     }
 
     #[test]
+    fn luma16_decode_preserves_16bit_grayscale_precision() {
+        // Two distinct 16-bit grayscale values that would collapse to the same 8-bit byte (128).
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut enc = tiff::encoder::TiffEncoder::new(&mut cursor).expect("tiff encoder");
+            enc.write_image::<tiff::encoder::colortype::Gray16>(2, 1, &[32800u16, 32900u16])
+                .expect("write gray16");
+        }
+        let decoded = decode_image_bytes(cursor.get_ref()).expect("decode gray16 tiff");
+        assert_eq!((decoded.width, decoded.height), (2, 1));
+        assert_eq!(decoded.pixels[0], decoded.pixels[1]);
+        assert_eq!(decoded.pixels[1], decoded.pixels[2]);
+        assert_ne!(
+            decoded.pixels[0], decoded.pixels[3],
+            "16-bit grayscale steps must remain distinct without 8-bit truncation"
+        );
+    }
+
+    #[test]
     fn local_ai_noop_backend_exposes_extension_boundary() {
         let backend = NoopLocalAiBackend;
         let status = backend.status();

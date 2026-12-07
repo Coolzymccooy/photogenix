@@ -176,11 +176,6 @@ const App: React.FC = () => {
           prompt: "ACT AS RAW DEVELOPER. Recover highlights and shadows with natural tone mapping. Preserve skin tones and natural color science. Maintain all facial features, expressions, and subject identity exactly as captured. Apply professional white balance and exposure correction. IMAGE ONLY.",
         });
 
-        // persist processed blob
-        const resp = await fetch(developed.developedUrl);
-        const blob = await resp.blob();
-        await StorageService.persistBlob(rawItem.id, 'proc', blob);
-
         const historyItem: HistoryItem = {
           id: Date.now().toString() + rawItem.id,
           url: developed.developedUrl,
@@ -188,6 +183,12 @@ const App: React.FC = () => {
           timestamp: Date.now(),
           toolLabel: 'RAW develop'
         };
+
+        // persist processed blob (legacy key + per-variant key)
+        const resp = await fetch(developed.developedUrl);
+        const blob = await resp.blob();
+        await StorageService.persistBlob(rawItem.id, 'proc', blob);
+        await StorageService.persistVariantBlob(rawItem.id, historyItem.id, blob);
 
         setItems(prev => prev.map(p => {
           if (p.id !== rawItem.id) return p;
@@ -434,11 +435,12 @@ const App: React.FC = () => {
             throw new Error("Video processing is coming soon and is currently disabled.");
           }
 
+          const historyItem: HistoryItem = { id: Date.now().toString() + target.id, url: resultUrl, prompt: instruction, timestamp: Date.now(), toolLabel };
           const resp = await fetch(resultUrl);
           const blob = await resp.blob();
           await StorageService.persistBlob(target.id, 'proc', blob);
+          await StorageService.persistVariantBlob(target.id, historyItem.id, blob);
 
-          const historyItem: HistoryItem = { id: Date.now().toString() + target.id, url: resultUrl, prompt: instruction, timestamp: Date.now(), toolLabel };
           return { id: target.id, resultUrl, historyItem };
         } catch (e) {
           console.error(`Processing failed for ${target.id}:`, e);
@@ -486,11 +488,11 @@ const App: React.FC = () => {
       const sourceUrl = currentItem.processedUrl || currentItem.originalUrl;
       const result = await healSpot(sourceUrl, x, y, spotRadius);
 
+      const historyItem = { id: Date.now().toString(), url: result, prompt: `Spot heal @ ${x.toFixed(1)}%, ${y.toFixed(1)}%`, timestamp: Date.now(), toolLabel: 'Spot heal' };
       const resp = await fetch(result);
       const blob = await resp.blob();
       await StorageService.persistBlob(currentItem.id, 'proc', blob);
-
-      const historyItem = { id: Date.now().toString(), url: result, prompt: `Spot heal @ ${x.toFixed(1)}%, ${y.toFixed(1)}%`, timestamp: Date.now(), toolLabel: 'Spot heal' };
+      await StorageService.persistVariantBlob(currentItem.id, historyItem.id, blob);
       setItems(prev => prev.map(p => {
         if (p.id !== currentItem.id) return p;
         const nextVariants = appendVariant(p.variants || [], p.originalUrl, {
@@ -540,13 +542,19 @@ const App: React.FC = () => {
       </div>
     );
 
-    const activeVariant = resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl);
+    const hasVariants = Boolean(currentItem.variants && currentItem.variants.length > 0);
+    const activeVariant = hasVariants
+      ? resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl)
+      : null;
+    const afterImage = activeVariant
+      ? activeVariant.url
+      : currentItem.processedUrl || currentItem.originalUrl;
     return currentItem.mediaType === 'image' ? (
       <div className="w-full h-full p-6">
         <ComparisonSlider
           itemId={currentItem.id}
           beforeImage={currentItem.originalUrl}
-          afterImage={activeVariant.url || currentItem.processedUrl || currentItem.originalUrl}
+          afterImage={afterImage}
           isProcessing={isProcessing}
           processingMessage={loadingMessage}
           isCoordinateMode={activeTool === 'spot-heal-pro'}

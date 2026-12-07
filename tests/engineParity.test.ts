@@ -21,6 +21,19 @@ const TEST_RECIPE: EditRecipe = {
 
 describe('Native Rust vs WASM engine parity', () => {
   it('produces byte-for-byte identical RGBA8 preview, histogram, JPEG, and 16-bit TIFF', async () => {
+    if (!fs.existsSync(NATIVE_CLI)) {
+      execFileSync('cargo', ['build', '-p', 'photogenix-engine', '--bin', 'engine_parity_cli'], {
+        cwd: root,
+        stdio: 'pipe',
+      });
+    }
+    if (!fs.existsSync(WASM_PATH)) {
+      execFileSync(
+        'cargo',
+        ['build', '-p', 'photogenix-engine-wasm', '--target', 'wasm32-unknown-unknown', '--release'],
+        { cwd: root, stdio: 'pipe' }
+      );
+    }
     expect(fs.existsSync(WASM_PATH)).toBe(true);
     expect(fs.existsSync(NATIVE_CLI)).toBe(true);
 

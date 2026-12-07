@@ -10,6 +10,7 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "build": "vite build",
+    "build:engine": "cargo build -p photogenix-engine --bin engine_parity_cli && cargo build -p photogenix-engine-wasm --target wasm32-unknown-unknown --release",
     "build:desktop": "npm run build && tauri build",
     "build:android": "npm run build && npx cap sync android",
     "cap:init": "npx cap add android",

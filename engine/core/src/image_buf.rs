@@ -137,6 +137,22 @@ fn dynamic_to_linear16(img: DynamicImage) -> Result<LinearImage16, EngineError> 
                 }
             }
         }
+        DynamicImage::ImageLuma16(buf) => {
+            for p in buf.pixels() {
+                let lin = linear_f32_to_u16(srgb_to_linear(f32::from(p.0[0]) / 65535.0));
+                pixels.push(lin);
+                pixels.push(lin);
+                pixels.push(lin);
+            }
+        }
+        DynamicImage::ImageLumaA16(buf) => {
+            for p in buf.pixels() {
+                let lin = linear_f32_to_u16(srgb_to_linear(f32::from(p.0[0]) / 65535.0));
+                pixels.push(lin);
+                pixels.push(lin);
+                pixels.push(lin);
+            }
+        }
         other => {
             let rgb8 = other.to_rgb8();
             for p in rgb8.pixels() {
