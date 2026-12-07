@@ -32,6 +32,15 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": {
+      "../server/index.cjs": "server/index.cjs",
+      "../server/index.js": "server/index.js",
+      "../server/aiModels.cjs": "server/aiModels.cjs",
+      "../server/geminiModels.cjs": "server/geminiModels.cjs",
+      "../server/local.routes.cjs": "server/local.routes.cjs",
+      "../server/raw.routes.cjs": "server/raw.routes.cjs",
+      "../package.json": "server/package.json"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

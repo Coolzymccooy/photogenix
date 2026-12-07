@@ -7,14 +7,23 @@ use tauri::{Emitter, Manager, RunEvent};
 
 pub struct BackendState {
     child: Mutex<Option<Child>>,
+    last_error: Mutex<Option<String>>,
 }
 
 impl Default for BackendState {
     fn default() -> Self {
         Self {
             child: Mutex::new(None),
+            last_error: Mutex::new(None),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct BackendStatus {
+    pub running: bool,
+    pub dev_managed: bool,
+    pub last_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -89,15 +98,36 @@ fn get_raw_tool_status() -> RawToolStatus {
     probe_raw_tools()
 }
 
-fn spawn_packaged_backend(resource_dir: Option<PathBuf>) -> Option<Child> {
+#[tauri::command]
+fn get_backend_status(state: tauri::State<'_, BackendState>) -> BackendStatus {
+    let running = state
+        .child
+        .lock()
+        .ok()
+        .map(|g| g.is_some())
+        .unwrap_or(false);
+    let last_error = state.last_error.lock().ok().and_then(|g| g.clone());
+    BackendStatus {
+        running,
+        dev_managed: cfg!(debug_assertions),
+        last_error,
+    }
+}
+
+fn spawn_packaged_backend(resource_dir: Option<PathBuf>) -> Result<Option<Child>, String> {
     // In dev mode, `npm run dev` manages the Express server on :5051.
     if cfg!(debug_assertions) {
-        return None;
+        return Ok(None);
     }
 
-    let server_entry = resource_dir?.join("server").join("index.cjs");
+    let dir = resource_dir.ok_or_else(|| "Tauri resource_dir unavailable".to_string())?;
+    let server_dir = dir.join("server");
+    let server_entry = server_dir.join("index.cjs");
     if !server_entry.exists() {
-        return None;
+        return Err(format!(
+            "Bundled backend entry missing at {}",
+            server_entry.display()
+        ));
     }
 
     let node_bin = if cfg!(target_os = "windows") {
@@ -106,19 +136,28 @@ fn spawn_packaged_backend(resource_dir: Option<PathBuf>) -> Option<Child> {
         "node"
     };
 
-    Command::new(node_bin)
-        .arg(&server_entry)
+    let mut cmd = Command::new(node_bin);
+    cmd.arg(&server_entry)
+        .current_dir(&server_dir)
         .env("PORT", "5051")
         .env("NODE_ENV", "production")
         .env(
             "CORS_ORIGIN",
-            "http://localhost:3080,tauri://localhost,http://tauri.localhost",
+            "http://localhost:3080,http://127.0.0.1:3080,tauri://localhost,http://tauri.localhost,https://tauri.localhost",
         )
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()
+        .stderr(Stdio::null());
+
+    // If a bundled node_modules directory ships beside server/, expose it via NODE_PATH.
+    let bundled_modules = server_dir.join("node_modules");
+    if bundled_modules.exists() {
+        cmd.env("NODE_PATH", bundled_modules);
+    }
+
+    cmd.spawn()
+        .map(Some)
+        .map_err(|e| format!("Failed to spawn bundled Express backend ({node_bin}): {e}"))
 }
 
 fn stop_backend(state: &BackendState) {
@@ -193,11 +232,20 @@ pub fn run() {
             app.set_menu(menu)?;
 
             let resource_dir = app.path().resource_dir().ok();
-            if let Some(child) = spawn_packaged_backend(resource_dir) {
-                let state = app.state::<BackendState>();
-                if let Ok(mut guard) = state.child.lock() {
-                    *guard = Some(child);
-                };
+            let state = app.state::<BackendState>();
+            match spawn_packaged_backend(resource_dir) {
+                Ok(Some(child)) => {
+                    if let Ok(mut guard) = state.child.lock() {
+                        *guard = Some(child);
+                    };
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    eprintln!("[photogenix-tauri] {err}");
+                    if let Ok(mut guard) = state.last_error.lock() {
+                        *guard = Some(err);
+                    };
+                }
             }
             Ok(())
         })
@@ -214,7 +262,8 @@ pub fn run() {
             get_app_info,
             get_app_version,
             get_platform,
-            get_raw_tool_status
+            get_raw_tool_status,
+            get_backend_status
         ])
         .build(tauri::generate_context!())
         .expect("error while building PhotoGenix Tauri application");

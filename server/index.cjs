@@ -82,7 +82,9 @@ function createApp(options = {}) {
   const env = options.env || process.env;
   const GEMINI_API_KEY = env.GEMINI_API_KEY;
   const APP_API_KEY = env.APP_API_KEY;
-  const CORS_ORIGIN = env.CORS_ORIGIN || "http://localhost:3080,tauri://localhost,http://tauri.localhost";
+  const CORS_ORIGIN =
+    env.CORS_ORIGIN ||
+    "http://localhost:3080,http://127.0.0.1:3080,tauri://localhost,http://tauri.localhost,https://tauri.localhost";
   const ALLOWED_ORIGINS = CORS_ORIGIN.split(",").map((s) => s.trim()).filter(Boolean);
   const JSON_LIMIT = env.JSON_LIMIT || "35mb";
   const MAX_REQ_PER_WINDOW = Number(env.RATE_LIMIT_PER_MIN || 45);

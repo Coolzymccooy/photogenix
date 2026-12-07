@@ -28,16 +28,39 @@ type ApiRes<T> = ApiOk<T> | ApiFail;
  * Back-compat:
  * - callers might pass "/ai/..." or "/raw/..." -> we auto-prefix "/api"
  */
-// API base (Vercel -> Render). If empty, we fall back to relative /api (works with Vite proxy locally)
+// API base (Vercel -> Render). If empty:
+// - Dev / Web: keep relative /api (served by Vite proxy or same-origin host)
+// - Packaged Tauri desktop (tauri://localhost or http://tauri.localhost): route to local Express backend
 const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || "";
 const API_KEY = (import.meta as any).env?.VITE_APP_API_KEY || "";
+const DESKTOP_BACKEND_ORIGIN = "http://127.0.0.1:5051";
 
-// Builds absolute URL if API_BASE is set, otherwise keeps relative (local dev proxy)
-function apiUrl(path: string) {
+export function resolveApiUrl(
+  path: string,
+  opts?: { apiBase?: string; locationProtocol?: string; locationHost?: string; isTauri?: boolean }
+): string {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   const withApi = normalized.startsWith("/api/") ? normalized : `/api${normalized}`;
-  if (!API_BASE) return withApi;
-  return `${API_BASE}${withApi}`;
+  const explicitBase = opts?.apiBase ?? API_BASE;
+  if (explicitBase) return `${explicitBase.replace(/\/+$/, "")}${withApi}`;
+
+  const isTauri =
+    opts?.isTauri ??
+    (typeof window !== "undefined" &&
+      Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ || (window as unknown as Record<string, unknown>).__TAURI__));
+  const proto = opts?.locationProtocol ?? (typeof window !== "undefined" ? window.location.protocol : "");
+  const host = opts?.locationHost ?? (typeof window !== "undefined" ? window.location.hostname : "");
+  const isPackagedTauriOrigin =
+    isTauri && (proto === "tauri:" || host === "tauri.localhost");
+
+  if (isPackagedTauriOrigin) {
+    return `${DESKTOP_BACKEND_ORIGIN}${withApi}`;
+  }
+  return withApi;
+}
+
+function apiUrl(path: string) {
+  return resolveApiUrl(path);
 }
 
 export interface RawDiagResult {
