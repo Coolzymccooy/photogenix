@@ -29,6 +29,7 @@ import {
   localProcess,
 } from './services/geminiService';
 import { listenMenuAction } from './services/desktopBridge';
+import { appendVariant, createBaseVariant, createDefaultRecipe, findVariantIdForCheckpoint, resolveActiveVariant } from './services/variantManager';
 
 import { AuthService, UserProfile } from './services/authService';
 import { StorageService } from './services/storageService';
@@ -188,13 +189,26 @@ const App: React.FC = () => {
           toolLabel: 'RAW develop'
         };
 
-        setItems(prev => prev.map(p => p.id === rawItem.id ? {
-          ...p,
-          processedUrl: developed.developedUrl,
-          status: 'done',
-          history: [historyItem],
-          checkpoints: [historyItem]
-        } : p));
+        setItems(prev => prev.map(p => {
+          if (p.id !== rawItem.id) return p;
+          const nextVariants = appendVariant(p.variants || [], p.originalUrl, {
+            id: historyItem.id,
+            kind: 'generative',
+            url: developed.developedUrl,
+            toolLabel: 'RAW develop',
+            prompt: historyItem.prompt,
+            recipe: p.recipe,
+          });
+          return {
+            ...p,
+            processedUrl: developed.developedUrl,
+            status: 'done',
+            history: [historyItem],
+            checkpoints: [historyItem],
+            variants: nextVariants,
+            activeVariantId: historyItem.id,
+          };
+        }));
       } catch (err) {
         const msg = err instanceof Error ? err.message : "RAW development failed";
         console.error("RAW Development Failed:", rawItem.id, err);
@@ -218,14 +232,19 @@ const App: React.FC = () => {
 
       if (isRaw) rawFileByIdRef.current.set(id, file);
 
+      const originalUrl = URL.createObjectURL(file);
+      const baseVariant = createBaseVariant(originalUrl);
       newItems.push({
         id,
         mediaType: type,
-        originalUrl: URL.createObjectURL(file),
+        originalUrl,
         processedUrl: null,
         status: isRaw ? 'developing' : 'idle',
         history: [],
         checkpoints: [],
+        variants: [baseVariant],
+        activeVariantId: baseVariant.id,
+        recipe: createDefaultRecipe(),
         isRaw,
         fileExtension: ext,
       });
@@ -306,12 +325,14 @@ const App: React.FC = () => {
             ...p,
             processedUrl: prev.url,
             checkpoints: p.checkpoints.slice(0, -1),
+            activeVariantId: findVariantIdForCheckpoint(p.variants, prev.id, prev.url),
           } : p));
         } else if (currentItem && currentItem.checkpoints.length === 1) {
           setItems(its => its.map(p => p.id === currentItem.id ? {
             ...p,
             processedUrl: null,
             checkpoints: [],
+            activeVariantId: 'v0-original',
           } : p));
         }
       } else if (e.key === 'o') {
@@ -429,6 +450,14 @@ const App: React.FC = () => {
         const res = results.find(r => r.id === item.id);
         if (!res || (res as any).error) return item;
         const r = res as any;
+        const nextVariants = appendVariant(item.variants || [], item.originalUrl, {
+          id: r.historyItem.id,
+          kind: isLocal ? 'local' : 'generative',
+          url: r.resultUrl,
+          toolLabel,
+          prompt: instruction,
+          recipe: item.recipe,
+        });
         return {
           ...item,
           processedUrl: r.resultUrl,
@@ -436,6 +465,8 @@ const App: React.FC = () => {
           lastTool: toolLabel,
           history: [...item.history, r.historyItem],
           checkpoints: [...item.checkpoints, r.historyItem],
+          variants: nextVariants,
+          activeVariantId: r.historyItem.id,
           metadata: { ...item.metadata, lastUsedPrompt: instruction } as any
         };
       }));
@@ -460,7 +491,26 @@ const App: React.FC = () => {
       await StorageService.persistBlob(currentItem.id, 'proc', blob);
 
       const historyItem = { id: Date.now().toString(), url: result, prompt: `Spot heal @ ${x.toFixed(1)}%, ${y.toFixed(1)}%`, timestamp: Date.now(), toolLabel: 'Spot heal' };
-      setItems(prev => prev.map(p => p.id === currentItem.id ? { ...p, processedUrl: result, history: [...p.history, historyItem], checkpoints: [...p.checkpoints, historyItem], status: 'done' } : p));
+      setItems(prev => prev.map(p => {
+        if (p.id !== currentItem.id) return p;
+        const nextVariants = appendVariant(p.variants || [], p.originalUrl, {
+          id: historyItem.id,
+          kind: 'generative',
+          url: result,
+          toolLabel: 'Spot heal',
+          prompt: historyItem.prompt,
+          recipe: p.recipe,
+        });
+        return {
+          ...p,
+          processedUrl: result,
+          history: [...p.history, historyItem],
+          checkpoints: [...p.checkpoints, historyItem],
+          variants: nextVariants,
+          activeVariantId: historyItem.id,
+          status: 'done',
+        };
+      }));
     } catch (e) {
       console.error("Heal failed", e);
     } finally {
@@ -490,12 +540,13 @@ const App: React.FC = () => {
       </div>
     );
 
+    const activeVariant = resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl);
     return currentItem.mediaType === 'image' ? (
       <div className="w-full h-full p-6">
         <ComparisonSlider
           itemId={currentItem.id}
           beforeImage={currentItem.originalUrl}
-          afterImage={currentItem.processedUrl || currentItem.originalUrl}
+          afterImage={activeVariant.url || currentItem.processedUrl || currentItem.originalUrl}
           isProcessing={isProcessing}
           processingMessage={loadingMessage}
           isCoordinateMode={activeTool === 'spot-heal-pro'}
@@ -560,6 +611,31 @@ const App: React.FC = () => {
                 >
                   Creator studio
                 </Button>
+                {currentItem?.variants && currentItem.variants.length > 1 && (
+                  <select
+                    aria-label="Select image variant"
+                    value={currentItem.activeVariantId || currentItem.variants[currentItem.variants.length - 1].id}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setItems(prev => prev.map(p => {
+                        if (p.id !== currentItem.id) return p;
+                        const chosen = p.variants?.find(v => v.id === nextId);
+                        return {
+                          ...p,
+                          activeVariantId: nextId,
+                          processedUrl: chosen && chosen.kind !== 'original' ? chosen.url : null,
+                        };
+                      }));
+                    }}
+                    className="h-7 px-2 bg-sunken border border-line-strong rounded-sm text-xs text-pg-text"
+                  >
+                    {currentItem.variants.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div className="flex items-center gap-3">
                 <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 bg-pane border border-line rounded-sm font-mono tabular-nums">
@@ -611,9 +687,30 @@ const App: React.FC = () => {
           <CheckpointPanel
             checkpoints={currentItem?.checkpoints || []}
             currentUrl={currentItem?.processedUrl || null}
-            onRestore={(item) => setItems(prev => prev.map(p => p.id === currentItem?.id ? { ...p, processedUrl: item.url } : p))}
-            onRemove={(id) => setItems(prev => prev.map(p => p.id === currentItem?.id ? { ...p, checkpoints: p.checkpoints.filter(c => c.id !== id) } : p))}
-            onReset={() => setItems(prev => prev.map(p => p.id === currentItem?.id ? { ...p, processedUrl: null } : p))}
+            onRestore={(item) => setItems(prev => prev.map(p => p.id === currentItem?.id ? {
+              ...p,
+              processedUrl: item.url,
+              activeVariantId: findVariantIdForCheckpoint(p.variants, item.id, item.url),
+            } : p))}
+            onRemove={(id) => setItems(prev => prev.map(p => {
+              if (p.id !== currentItem?.id) return p;
+              const remaining = p.checkpoints.filter(c => c.id !== id);
+              const removedActive = p.activeVariantId === id;
+              const fallback = remaining[remaining.length - 1] || null;
+              return {
+                ...p,
+                checkpoints: remaining,
+                processedUrl: removedActive ? (fallback ? fallback.url : null) : p.processedUrl,
+                activeVariantId: removedActive
+                  ? findVariantIdForCheckpoint(p.variants, fallback?.id ?? null, fallback?.url ?? null)
+                  : p.activeVariantId,
+              };
+            }))}
+            onReset={() => setItems(prev => prev.map(p => p.id === currentItem?.id ? {
+              ...p,
+              processedUrl: null,
+              activeVariantId: 'v0-original',
+            } : p))}
           />
         </div>
       )}

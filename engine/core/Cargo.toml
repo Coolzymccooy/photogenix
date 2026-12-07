@@ -1,0 +1,27 @@
+[package]
+name = "photogenix-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Pure Rust non-destructive 16-bit linear photo engine (native + WASM)"
+
+[features]
+default = []
+# Real LibRaw bindings (compiled via rsraw-sys on native targets).
+libraw = ["dep:rsraw"]
+# Reserved extension slot for ONNX Runtime (ort) in Releases 4-5; no models bundled in Release 1.
+local-ai-ort = []
+# Export TypeScript definitions via ts-rs.
+ts-export = ["dep:ts-rs"]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+libm = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tiff = "0.9"
+rsraw = { version = "0.1", optional = true }
+ts-rs = { version = "10.1", optional = true }
+
+[dev-dependencies]
+ts-rs = "10.1"

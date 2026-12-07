@@ -1,7 +1,13 @@
+use photogenix_engine::{
+    compute_histogram, decode_image_bytes, export_jpeg, export_tiff16, render_rgba8, EditRecipe,
+    HistogramData, LocalAiBackend, LocalAiStatus, NoopLocalAiBackend,
+};
 use serde::Serialize;
+use std::fs;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager, RunEvent};
 
@@ -112,6 +118,124 @@ fn get_backend_status(state: tauri::State<'_, BackendState>) -> BackendStatus {
         dev_managed: cfg!(debug_assertions),
         last_error,
     }
+}
+
+fn parse_binary_engine_request<'a>(req: &'a Request<'_>) -> Result<(&'a [u8], EditRecipe), String> {
+    let bytes = match req.body() {
+        InvokeBody::Raw(raw) => raw.as_slice(),
+        InvokeBody::Json(_) => {
+            return Err("Pixel/image payloads must cross IPC as raw binary, never JSON".to_string())
+        }
+    };
+    let recipe_header = req
+        .headers()
+        .get("x-photogenix-recipe")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let recipe = if recipe_header.trim().is_empty() {
+        EditRecipe::default()
+    } else {
+        serde_json::from_str::<EditRecipe>(recipe_header)
+            .map_err(|e| format!("Invalid recipe header JSON: {e}"))?
+    };
+    Ok((bytes, recipe))
+}
+
+/// Binary IPC: receives raw image bytes + `x-photogenix-recipe` header, returns raw RGBA8 bytes.
+#[tauri::command]
+fn engine_render_preview_rgba(req: Request<'_>) -> Result<Response, String> {
+    let (bytes, recipe) = parse_binary_engine_request(&req)?;
+    let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
+    let rgba = render_rgba8(&img, &recipe);
+    Ok(Response::new(rgba))
+}
+
+/// Binary IPC: receives raw image bytes + `x-photogenix-recipe` header, returns 256-bin histogram.
+#[tauri::command]
+fn engine_compute_histogram(req: Request<'_>) -> Result<HistogramData, String> {
+    let (bytes, recipe) = parse_binary_engine_request(&req)?;
+    let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
+    Ok(compute_histogram(&img, &recipe))
+}
+
+/// Binary IPC: full-resolution JPEG export from the Rust crate (raw binary in/out).
+#[tauri::command]
+fn engine_export_jpeg(req: Request<'_>) -> Result<Response, String> {
+    let (bytes, recipe) = parse_binary_engine_request(&req)?;
+    let quality = req
+        .headers()
+        .get("x-photogenix-quality")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u8>().ok())
+        .unwrap_or(92);
+    let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
+    let encoded = export_jpeg(&img, &recipe, quality).map_err(|e| e.to_string())?;
+    Ok(Response::new(encoded))
+}
+
+/// Binary IPC: full-resolution 16-bit TIFF export from the Rust crate (raw binary in/out).
+#[tauri::command]
+fn engine_export_tiff16(req: Request<'_>) -> Result<Response, String> {
+    let (bytes, recipe) = parse_binary_engine_request(&req)?;
+    let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
+    let encoded = export_tiff16(&img, &recipe).map_err(|e| e.to_string())?;
+    Ok(Response::new(encoded))
+}
+
+#[tauri::command]
+fn engine_local_ai_status() -> LocalAiStatus {
+    NoopLocalAiBackend.status()
+}
+
+fn sanitize_asset_id(asset_id: &str) -> Result<String, String> {
+    let clean: String = asset_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if clean.is_empty() || clean.len() > 128 {
+        return Err("Invalid asset_id for recipe storage".to_string());
+    }
+    Ok(clean)
+}
+
+fn recipes_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Could not resolve app data dir: {e}"))?;
+    let dir = base.join("recipes");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create recipes dir: {e}"))?;
+    Ok(dir)
+}
+
+#[tauri::command]
+fn save_recipe_to_disk(
+    app: tauri::AppHandle,
+    asset_id: String,
+    recipe: EditRecipe,
+) -> Result<String, String> {
+    let safe_id = sanitize_asset_id(&asset_id)?;
+    let path = recipes_dir(&app)?.join(format!("{safe_id}.recipe.json"));
+    let json = serde_json::to_string_pretty(&recipe.sanitized())
+        .map_err(|e| format!("Failed to serialize recipe: {e}"))?;
+    fs::write(&path, json).map_err(|e| format!("Failed to write recipe file: {e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn load_recipe_from_disk(
+    app: tauri::AppHandle,
+    asset_id: String,
+) -> Result<Option<EditRecipe>, String> {
+    let safe_id = sanitize_asset_id(&asset_id)?;
+    let path = recipes_dir(&app)?.join(format!("{safe_id}.recipe.json"));
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Failed to read recipe file: {e}"))?;
+    let parsed = serde_json::from_str::<EditRecipe>(&raw)
+        .map_err(|e| format!("Failed to parse recipe file: {e}"))?;
+    Ok(Some(parsed.sanitized()))
 }
 
 fn spawn_packaged_backend(resource_dir: Option<PathBuf>) -> Result<Option<Child>, String> {
@@ -263,7 +387,14 @@ pub fn run() {
             get_app_version,
             get_platform,
             get_raw_tool_status,
-            get_backend_status
+            get_backend_status,
+            engine_render_preview_rgba,
+            engine_compute_histogram,
+            engine_export_jpeg,
+            engine_export_tiff16,
+            engine_local_ai_status,
+            save_recipe_to_disk,
+            load_recipe_from_disk
         ])
         .build(tauri::generate_context!())
         .expect("error while building PhotoGenix Tauri application");

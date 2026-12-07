@@ -15,6 +15,8 @@
  * - RAW (multipart): /api/raw/develop
  */
 
+import { runAiTask } from "./aiBroker";
+
 type ApiOk<T> = { ok: true; data: T };
 type ApiFail = { ok: false; error: string; details?: any };
 type ApiRes<T> = ApiOk<T> | ApiFail;
@@ -208,23 +210,34 @@ export async function developRawFromFile(
   file: File,
   opts?: { prompt?: string; aspectRatio?: string }
 ): Promise<DevelopRawResult> {
-  const form = new FormData();
-  form.append("file", file);
-  if (opts?.prompt) form.append("prompt", opts.prompt);
-  if (opts?.aspectRatio) form.append("aspectRatio", opts.aspectRatio);
+  const { data } = await runAiTask(
+    {
+      task: "raw_develop",
+      prompt: opts?.prompt || "RAW develop",
+      estimatedCredits: 1,
+    },
+    async () => {
+      const form = new FormData();
+      form.append("file", file);
+      if (opts?.prompt) form.append("prompt", opts.prompt);
+      if (opts?.aspectRatio) form.append("aspectRatio", opts.aspectRatio);
 
-  const data = await postForm<{ imageBase64: string; previewJpegBase64?: string }>(
-    "/api/raw/develop",
-    form
+      const res = await postForm<{ imageBase64: string; previewJpegBase64?: string; model?: string }>(
+        "/api/raw/develop",
+        form
+      );
+      const imageUrl = `data:image/jpeg;base64,${res.imageBase64}`;
+      const previewUrl = res.previewJpegBase64
+        ? `data:image/jpeg;base64,${res.previewJpegBase64}`
+        : undefined;
+      return {
+        data: { imageUrl, previewUrl, developedUrl: imageUrl },
+        model: res.model,
+        outputUrl: imageUrl,
+      };
+    }
   );
-
-  const imageUrl = `data:image/jpeg;base64,${data.imageBase64}`;
-  const previewUrl = data.previewJpegBase64
-    ? `data:image/jpeg;base64,${data.previewJpegBase64}`
-    : undefined;
-
-  // ✅ return BOTH shapes so App.tsx won’t break
-  return { imageUrl, previewUrl, developedUrl: imageUrl };
+  return data;
 }
 
 // ✅ export alias so your existing imports don’t break
@@ -256,53 +269,93 @@ export async function transformImage(
   instruction: string,
   aspectRatio?: string
 ): Promise<string> {
-  const imageBase64 = await urlToBase64(sourceUrl);
-
-  const data = await postJson<{ imageBase64: string }>("/ai/transform-image", {
-    imageBase64,
-    instruction,
-    aspectRatio,
-  });
-
-  return base64ToDataUrl(data.imageBase64, "image/png");
+  const { data } = await runAiTask(
+    {
+      task: "transform_image",
+      prompt: instruction,
+      estimatedCredits: 1,
+      inputUrl: sourceUrl,
+    },
+    async () => {
+      const imageBase64 = await urlToBase64(sourceUrl);
+      const res = await postJson<{ imageBase64: string; model?: string }>("/ai/transform-image", {
+        imageBase64,
+        instruction,
+        aspectRatio,
+      });
+      const outUrl = base64ToDataUrl(res.imageBase64, "image/png");
+      return { data: outUrl, model: res.model, outputUrl: outUrl };
+    }
+  );
+  return data;
 }
 
 export async function combineImages(
   sourceUrls: string[],
   instruction: string
 ): Promise<string> {
-  const imagesBase64 = await Promise.all(sourceUrls.map(urlToBase64));
-
-  const data = await postJson<{ imageBase64: string }>("/ai/combine-images", {
-    imagesBase64,
-    instruction,
-  });
-
-  return base64ToDataUrl(data.imageBase64, "image/png");
+  const { data } = await runAiTask(
+    {
+      task: "combine_images",
+      prompt: instruction,
+      estimatedCredits: 1,
+      inputUrl: sourceUrls[0],
+    },
+    async () => {
+      const imagesBase64 = await Promise.all(sourceUrls.map(urlToBase64));
+      const res = await postJson<{ imageBase64: string; model?: string }>("/ai/combine-images", {
+        imagesBase64,
+        instruction,
+      });
+      const outUrl = base64ToDataUrl(res.imageBase64, "image/png");
+      return { data: outUrl, model: res.model, outputUrl: outUrl };
+    }
+  );
+  return data;
 }
 
 export async function applyWatermark(
   sourceUrl: string,
   watermarkText: string
 ): Promise<string> {
-  const imageBase64 = await urlToBase64(sourceUrl);
-
-  const data = await postJson<{ imageBase64: string }>("/ai/apply-watermark", {
-    imageBase64,
-    watermarkText,
-  });
-
-  return base64ToDataUrl(data.imageBase64, "image/png");
+  const { data } = await runAiTask(
+    {
+      task: "apply_watermark",
+      prompt: `Watermark: ${watermarkText}`,
+      estimatedCredits: 1,
+      inputUrl: sourceUrl,
+    },
+    async () => {
+      const imageBase64 = await urlToBase64(sourceUrl);
+      const res = await postJson<{ imageBase64: string; model?: string }>("/ai/apply-watermark", {
+        imageBase64,
+        watermarkText,
+      });
+      const outUrl = base64ToDataUrl(res.imageBase64, "image/png");
+      return { data: outUrl, model: res.model, outputUrl: outUrl };
+    }
+  );
+  return data;
 }
 
 export async function superProcess(sourceUrl: string): Promise<string> {
-  const imageBase64 = await urlToBase64(sourceUrl);
-
-  const data = await postJson<{ imageBase64: string }>("/ai/super-process", {
-    imageBase64,
-  });
-
-  return base64ToDataUrl(data.imageBase64, "image/png");
+  const { data } = await runAiTask(
+    {
+      task: "super_process",
+      prompt: "Super enhance",
+      estimatedCredits: 1,
+      inputUrl: sourceUrl,
+    },
+    async () => {
+      const imageBase64 = await urlToBase64(sourceUrl);
+      const res = await postJson<{ imageBase64: string; model?: string }>("/ai/super-process", {
+        imageBase64,
+      });
+      const outUrl = base64ToDataUrl(res.imageBase64, "image/png");
+      return { data: outUrl, model: res.model, outputUrl: outUrl };
+    }
+  );
+  return data;
 }
 
 export async function healSpot(
@@ -311,26 +364,45 @@ export async function healSpot(
   y: number,
   radius: number
 ): Promise<string> {
-  const imageBase64 = await urlToBase64(sourceUrl);
-
-  const data = await postJson<{ imageBase64: string }>("/ai/heal-spot", {
-    imageBase64,
-    x,
-    y,
-    radius,
-  });
-
-  return base64ToDataUrl(data.imageBase64, "image/png");
+  const { data } = await runAiTask(
+    {
+      task: "heal_spot",
+      prompt: `Spot heal @ ${x.toFixed(1)}%, ${y.toFixed(1)}% (r=${radius})`,
+      estimatedCredits: 1,
+      inputUrl: sourceUrl,
+    },
+    async () => {
+      const imageBase64 = await urlToBase64(sourceUrl);
+      const res = await postJson<{ imageBase64: string; model?: string }>("/ai/heal-spot", {
+        imageBase64,
+        x,
+        y,
+        radius,
+      });
+      const outUrl = base64ToDataUrl(res.imageBase64, "image/png");
+      return { data: outUrl, model: res.model, outputUrl: outUrl };
+    }
+  );
+  return data;
 }
 
 export async function analyzeImage(sourceUrl: string): Promise<any> {
-  const imageBase64 = await urlToBase64(sourceUrl);
-
-  const data = await postJson<{ analysis: any }>("/ai/analyze-image", {
-    imageBase64,
-  });
-
-  return data.analysis;
+  const { data } = await runAiTask(
+    {
+      task: "analyze_image",
+      prompt: "Analyze image",
+      estimatedCredits: 0,
+      inputUrl: sourceUrl,
+    },
+    async () => {
+      const imageBase64 = await urlToBase64(sourceUrl);
+      const res = await postJson<{ analysis: any; model?: string }>("/ai/analyze-image", {
+        imageBase64,
+      });
+      return { data: res.analysis, model: res.model };
+    }
+  );
+  return data;
 }
 
 /**

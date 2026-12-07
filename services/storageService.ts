@@ -147,11 +147,23 @@ export const StorageService = {
       const hydratedItems = await Promise.all(items.map(async (item) => {
         const origUrl = await StorageService.rescueUrl(item.id, 'orig');
         const procUrl = await StorageService.rescueUrl(item.id, 'proc');
+        const nextOriginalUrl = origUrl || item.originalUrl;
+        const nextProcessedUrl = procUrl || item.processedUrl;
+        const nextVariants = item.variants?.map((v) => {
+          if (v.kind === 'original') {
+            return { ...v, url: nextOriginalUrl };
+          }
+          if (procUrl && v.id === item.activeVariantId) {
+            return { ...v, url: procUrl };
+          }
+          return v;
+        });
 
         return {
           ...item,
-          originalUrl: origUrl || item.originalUrl,
-          processedUrl: procUrl || item.processedUrl
+          originalUrl: nextOriginalUrl,
+          processedUrl: nextProcessedUrl,
+          ...(nextVariants ? { variants: nextVariants } : {}),
         };
       }));
 

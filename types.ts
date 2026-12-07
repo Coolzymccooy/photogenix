@@ -1,5 +1,8 @@
 
 
+import type { ImageVariant } from './services/variantManager';
+import type { EditRecipe } from './services/generated/EditRecipe';
+
 export interface ProcessedImage {
   id: string;
   originalUrl: string;
@@ -43,6 +46,9 @@ export interface ProjectItem {
   metadata?: ProjectMetadata;
   history: HistoryItem[];
   checkpoints: HistoryItem[];
+  variants?: readonly ImageVariant[];
+  activeVariantId?: string;
+  recipe?: EditRecipe;
   lastTool?: string; 
   isRaw?: boolean;
   fileExtension?: string;

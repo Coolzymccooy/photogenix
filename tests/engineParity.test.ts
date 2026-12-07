@@ -1,0 +1,68 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import { execFileSync } from 'child_process';
+import { instantiateWasmEngine } from '../services/engineClient';
+import type { EditRecipe } from '../services/generated/EditRecipe';
+
+const root = process.cwd();
+const WASM_PATH = path.join(root, 'target/wasm32-unknown-unknown/release/photogenix_engine_wasm.wasm');
+const NATIVE_CLI = path.join(root, 'target/debug/engine_parity_cli');
+const SAMPLE_IMG = path.join(root, 'design/prototype/assets/portrait-glasses.jpg');
+
+const TEST_RECIPE: EditRecipe = {
+  schema_version: 1,
+  exposure_ev: 0.45,
+  contrast: 18,
+  temperature_k: 6400,
+  tint: -8,
+  saturation: 22,
+};
+
+describe('Native Rust vs WASM engine parity', () => {
+  it('produces byte-for-byte identical RGBA8 preview, histogram, JPEG, and 16-bit TIFF', async () => {
+    expect(fs.existsSync(WASM_PATH)).toBe(true);
+    expect(fs.existsSync(NATIVE_CLI)).toBe(true);
+
+    const wasmBytes = fs.readFileSync(WASM_PATH);
+    const imgBytes = new Uint8Array(fs.readFileSync(SAMPLE_IMG));
+    const recipeJson = JSON.stringify(TEST_RECIPE);
+
+    const wasm = await instantiateWasmEngine(wasmBytes);
+
+    // 1. RGBA8 preview parity
+    const wasmRgba = wasm.renderPreviewRgba(imgBytes, TEST_RECIPE);
+    const nativeRgba = new Uint8Array(
+      execFileSync(NATIVE_CLI, ['rgba8', SAMPLE_IMG, recipeJson], { maxBuffer: 64 * 1024 * 1024 })
+    );
+    expect(wasmRgba.length).toBeGreaterThan(0);
+    expect(wasmRgba.length).toBe(nativeRgba.length);
+    expect(Buffer.compare(Buffer.from(wasmRgba), Buffer.from(nativeRgba))).toBe(0);
+
+    // 2. Histogram parity
+    const wasmHist = wasm.computeHistogram(imgBytes, TEST_RECIPE);
+    const nativeHist = JSON.parse(
+      execFileSync(NATIVE_CLI, ['histogram', SAMPLE_IMG, recipeJson], { encoding: 'utf8' })
+    );
+    expect(wasmHist).toEqual(nativeHist);
+    expect(wasmHist.r).toHaveLength(256);
+    expect(wasmHist.pixel_count).toBeGreaterThan(0);
+
+    // 3. JPEG export parity
+    const wasmJpg = wasm.exportJpeg(imgBytes, TEST_RECIPE, 90);
+    const nativeJpg = new Uint8Array(
+      execFileSync(NATIVE_CLI, ['jpeg', SAMPLE_IMG, recipeJson], { maxBuffer: 64 * 1024 * 1024 })
+    );
+    expect(wasmJpg[0]).toBe(0xff);
+    expect(wasmJpg[1]).toBe(0xd8);
+    expect(Buffer.compare(Buffer.from(wasmJpg), Buffer.from(nativeJpg))).toBe(0);
+
+    // 4. 16-bit TIFF export parity
+    const wasmTiff = wasm.exportTiff16(imgBytes, TEST_RECIPE);
+    const nativeTiff = new Uint8Array(
+      execFileSync(NATIVE_CLI, ['tiff16', SAMPLE_IMG, recipeJson], { maxBuffer: 64 * 1024 * 1024 })
+    );
+    expect(wasmTiff.length).toBeGreaterThan(wasmJpg.length);
+    expect(Buffer.compare(Buffer.from(wasmTiff), Buffer.from(nativeTiff))).toBe(0);
+  }, 30_000);
+});

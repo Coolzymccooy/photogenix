@@ -1,0 +1,174 @@
+/**
+ * Interactive WebGL2 preview shader mirroring `engine/core/src/color.rs`.
+ * The Rust crate remains the source of truth for export and histogram; this module
+ * provides fast GPU slider preview within a verified <= 1/255 LSB tolerance.
+ */
+
+import type { EditRecipe } from './generated/EditRecipe';
+
+export const MAX_PREVIEW_CHANNEL_DELTA = 1; // <= 1 LSB out of 255
+
+export const DEVELOP_VERTEX_SHADER_ES3 = `#version 300 es
+precision highp float;
+in vec2 a_pos;
+out vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  v_uv.y = 1.0 - v_uv.y;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`;
+
+export const DEVELOP_FRAGMENT_SHADER_ES3 = `#version 300 es
+precision highp float;
+uniform sampler2D u_tex;
+uniform float u_exposure_ev;
+uniform float u_contrast;
+uniform float u_temperature_k;
+uniform float u_tint;
+uniform float u_saturation;
+in vec2 v_uv;
+out vec4 fragColor;
+
+float srgbToLinear(float c) {
+  float x = clamp(c, 0.0, 1.0);
+  return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4);
+}
+
+float linearToSrgb(float c) {
+  float x = clamp(c, 0.0, 1.0);
+  return x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1.0 / 2.4) - 0.055;
+}
+
+vec3 whiteBalanceGains(float temperatureK, float tint) {
+  float tempNorm = clamp((temperatureK - 5500.0) / 3500.0, -1.0, 1.5);
+  float tintNorm = clamp(tint / 100.0, -1.0, 1.0);
+  float r = max(1.0 + 0.28 * tempNorm + 0.08 * tintNorm, 0.2);
+  float g = max(1.0 - 0.14 * tintNorm, 0.2);
+  float b = max(1.0 - 0.28 * tempNorm + 0.08 * tintNorm, 0.2);
+  float norm = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return vec3(r, g, b) / norm;
+}
+
+void main() {
+  vec4 s = texture(u_tex, v_uv);
+  vec3 rgb = vec3(srgbToLinear(s.r), srgbToLinear(s.g), srgbToLinear(s.b));
+  float tempK = clamp(u_temperature_k, 2000.0, 12000.0);
+  float tintVal = clamp(u_tint, -100.0, 100.0);
+  float expEv = clamp(u_exposure_ev, -5.0, 5.0);
+  float contrastVal = clamp(u_contrast, -100.0, 100.0);
+  float satVal = clamp(u_saturation, -100.0, 100.0);
+
+  vec3 wb = whiteBalanceGains(tempK, tintVal);
+  float expMult = pow(2.0, expEv);
+  rgb = max(rgb * wb * expMult, vec3(0.0));
+
+  if (abs(contrastVal) > 1e-5) {
+    float gamma = pow(2.0, contrastVal / 100.0);
+    const float pivot = 0.18;
+    rgb = vec3(
+      rgb.r <= 0.0 ? 0.0 : pivot * pow(rgb.r / pivot, gamma),
+      rgb.g <= 0.0 ? 0.0 : pivot * pow(rgb.g / pivot, gamma),
+      rgb.b <= 0.0 ? 0.0 : pivot * pow(rgb.b / pivot, gamma)
+    );
+  }
+
+  float sat = max(1.0 + satVal / 100.0, 0.0);
+  if (abs(sat - 1.0) > 1e-5) {
+    float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    rgb = vec3(luma) + (rgb - vec3(luma)) * sat;
+  }
+
+  rgb = clamp(rgb, 0.0, 1.0);
+  fragColor = vec4(linearToSrgb(rgb.r), linearToSrgb(rgb.g), linearToSrgb(rgb.b), s.a);
+}
+`;
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+function srgbToLinear(c: number): number {
+  const x = clamp(c, 0, 1);
+  return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+}
+
+function linearToSrgb(c: number): number {
+  const x = clamp(c, 0, 1);
+  return x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+}
+
+function clampFinite(v: number, lo: number, hi: number, fallback: number): number {
+  return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+}
+
+/** Matches Rust `EditRecipe::sanitized()` clamping bounds exactly. */
+export function sanitizeRecipe(recipe: EditRecipe): EditRecipe {
+  return {
+    schema_version: 1,
+    exposure_ev: clampFinite(recipe.exposure_ev, -5, 5, 0),
+    contrast: clampFinite(recipe.contrast, -100, 100, 0),
+    temperature_k: clampFinite(recipe.temperature_k, 2000, 12000, 5500),
+    tint: clampFinite(recipe.tint, -100, 100, 0),
+    saturation: clampFinite(recipe.saturation, -100, 100, 0),
+  };
+}
+
+/**
+ * Exact JavaScript/Float32 mirror of `DEVELOP_FRAGMENT_SHADER_ES3` used to test
+ * numerical parity against the Rust crate output in headless CI/Node environments.
+ */
+export function evaluateShaderPixelCpu(
+  srgbRgb: readonly [number, number, number],
+  rawRecipe: EditRecipe
+): [number, number, number] {
+  const recipe = sanitizeRecipe(rawRecipe);
+  const f = Math.fround;
+  let r = f(srgbToLinear(f(srgbRgb[0] / 255)));
+  let g = f(srgbToLinear(f(srgbRgb[1] / 255)));
+  let b = f(srgbToLinear(f(srgbRgb[2] / 255)));
+
+  const tempNorm = f(clamp(f((recipe.temperature_k - 5500) / 3500), -1, 1.5));
+  const tintNorm = f(clamp(f(recipe.tint / 100), -1, 1));
+  const wbR = f(Math.max(1 + 0.28 * tempNorm + 0.08 * tintNorm, 0.2));
+  const wbG = f(Math.max(1 - 0.14 * tintNorm, 0.2));
+  const wbB = f(Math.max(1 - 0.28 * tempNorm + 0.08 * tintNorm, 0.2));
+  const wbNorm = f(0.2126 * wbR + 0.7152 * wbG + 0.0722 * wbB);
+
+  const expMult = f(Math.pow(2, recipe.exposure_ev));
+  r = f(Math.max(r * (wbR / wbNorm) * expMult, 0));
+  g = f(Math.max(g * (wbG / wbNorm) * expMult, 0));
+  b = f(Math.max(b * (wbB / wbNorm) * expMult, 0));
+
+  if (Math.abs(recipe.contrast) > 1e-5) {
+    const gamma = f(Math.pow(2, recipe.contrast / 100));
+    const pivot = f(0.18);
+    const curve = (v: number) => (v <= 0 ? 0 : f(pivot * Math.pow(v / pivot, gamma)));
+    r = curve(r);
+    g = curve(g);
+    b = curve(b);
+  }
+
+  const sat = f(Math.max(1 + recipe.saturation / 100, 0));
+  if (Math.abs(sat - 1) > 1e-5) {
+    const luma = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    r = f(luma + (r - luma) * sat);
+    g = f(luma + (g - luma) * sat);
+    b = f(luma + (b - luma) * sat);
+  }
+
+  return [
+    Math.round(clamp(linearToSrgb(clamp(r, 0, 1)) * 255, 0, 255)),
+    Math.round(clamp(linearToSrgb(clamp(g, 0, 1)) * 255, 0, 255)),
+    Math.round(clamp(linearToSrgb(clamp(b, 0, 1)) * 255, 0, 255)),
+  ];
+}
+
+export function initWebGL2PreviewContext(canvas: HTMLCanvasElement): WebGL2RenderingContext | null {
+  const gl = canvas.getContext('webgl2', { premultipliedAlpha: false, preserveDrawingBuffer: true });
+  if (!gl) return null;
+  if ('drawingBufferColorSpace' in gl) {
+    (gl as WebGL2RenderingContext & { drawingBufferColorSpace: string }).drawingBufferColorSpace = 'srgb';
+  }
+  return gl;
+}
