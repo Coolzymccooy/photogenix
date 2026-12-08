@@ -92,22 +92,20 @@ export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, f
           />
         </div>
       )}
-      <div className="pg-browser-list" role="listbox" aria-label="Photos" aria-multiselectable="true">
+      <ul className="pg-browser-list" aria-label="Photos">
         {visible.map((item) => {
           const selected = selectedIds.includes(item.id);
           const variants = item.variants?.length ?? 1;
           const url = thumbUrl(item);
           return (
-            <div
-              key={item.id}
-              role="option"
-              aria-selected={selected}
-              tabIndex={selected ? 0 : -1}
-              className={`pg-cell group ${selected ? 'is-selected' : ''}`}
-              data-item-id={item.id}
-              onClick={(e) => onSelect(item.id, e.metaKey || e.ctrlKey || e.shiftKey)}
-            >
-              <div className="pg-cell-thumb">
+            <li key={item.id} className={`pg-cell group ${selected ? 'is-selected' : ''}`} data-item-id={item.id}>
+              <button
+                type="button"
+                className="pg-cell-thumb w-full"
+                aria-pressed={selected}
+                aria-label={`Select ${item.fileName ?? 'photo'}`}
+                onClick={(e) => onSelect(item.id, e.metaKey || e.ctrlKey || e.shiftKey)}
+              >
                 {url ? <img src={url} alt="" draggable={false} /> : <span className="pg-caption text-pg-text-3">Decoding</span>}
                 {variants > 1 && (
                   <span className="pg-cell-badge" title={`${variants} variants`}>
@@ -124,19 +122,16 @@ export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, f
                     <X size={11} className="inline" />
                   </span>
                 )}
-                <button
-                  type="button"
-                  aria-label="Remove from session"
-                  title="Remove from session"
-                  className="pg-icon-btn absolute bottom-0.5 right-0.5 opacity-0 group-hover:opacity-100 focus:opacity-100 bg-ground"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRemove(item.id);
-                  }}
-                >
-                  <X size={13} />
-                </button>
-              </div>
+              </button>
+              <button
+                type="button"
+                aria-label="Remove from session"
+                title="Remove from session"
+                className="pg-icon-btn absolute top-1 left-1 opacity-0 group-hover:opacity-100 focus:opacity-100 bg-ground"
+                onClick={() => onRemove(item.id)}
+              >
+                <X size={13} />
+              </button>
               <div className="pg-cell-meta">
                 <Stars rating={item.rating ?? 0} onRate={(r) => onRate(item.id, r)} />
                 {item.colorTag && <span className="pg-tag-dot" style={{ background: `var(--pg-tag-${item.colorTag})` }} title={item.colorTag} />}
@@ -144,10 +139,10 @@ export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, f
               <div className="pg-cell-name" title={item.fileName}>
                 {middleEllipsis(item.fileName ?? item.id.slice(0, 8))}
               </div>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </aside>
   );
 };

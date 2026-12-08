@@ -960,6 +960,20 @@ const App: React.FC = () => {
 
   const surfaces = useControlSurfaces(currentRecipe, handleSurfaceEvent);
 
+  // Real pixel size of the original (the viewer shows a downscaled preview).
+  const originalUrlForSize = currentItem?.originalUrl ?? '';
+  useEffect(() => {
+    setImageSize(null);
+    if (!originalUrlForSize) return undefined;
+    let alive = true;
+    const img = new Image();
+    img.onload = () => alive && setImageSize({ w: img.naturalWidth, h: img.naturalHeight });
+    img.src = originalUrlForSize;
+    return () => {
+      alive = false;
+    };
+  }, [originalUrlForSize]);
+
   useEffect(() => {
     if (!import.meta.env.DEV) return undefined;
     const w = window as unknown as { __pgSurface?: { simulate: typeof surfaces.simulate } };
@@ -1166,7 +1180,6 @@ const App: React.FC = () => {
               onPick={handleViewerPick}
               busyText={busyText}
               footer={footer}
-              onImageSize={setImageSize}
               empty={sessionReady ? emptyState : <span className="pg-caption text-pg-text-3">Loading</span>}
             />
           )}

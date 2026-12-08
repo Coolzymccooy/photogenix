@@ -34,7 +34,6 @@ interface ViewerProps {
   onPick: (fx: number, fy: number) => void;
   busyText: string | null;
   footer: readonly string[];
-  onImageSize: (size: { w: number; h: number }) => void;
   empty: React.ReactNode;
 }
 
@@ -70,7 +69,7 @@ export const Viewer: React.FC<ViewerProps> = (p) => {
   const pixelsRef = useRef<PixelSource | null>(null);
   const drag = useRef<{ kind: 'pan' | 'split'; x: number; y: number; px: number; py: number } | null>(null);
 
-  const { afterUrl, onImageSize, showClipping } = p;
+  const { afterUrl, showClipping } = p;
   useEffect(() => {
     let alive = true;
     pixelsRef.current = null;
@@ -81,14 +80,13 @@ export const Viewer: React.FC<ViewerProps> = (p) => {
         if (!alive) return;
         pixelsRef.current = src;
         setNatural({ w: src.naturalW, h: src.naturalH });
-        onImageSize({ w: src.naturalW, h: src.naturalH });
         if (showClipping) setClipUrl(clippingMask(src));
       })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [afterUrl, onImageSize, showClipping]);
+  }, [afterUrl, showClipping]);
 
   useEffect(() => setPan({ x: 0, y: 0 }), [p.zoom === 'fit', afterUrl]);
 

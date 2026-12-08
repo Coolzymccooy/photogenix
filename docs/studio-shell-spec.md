@@ -64,9 +64,9 @@ all-caps tab labels and 9 pt type are the parts we do not copy.
   again; Tailwind `rem` sizes must mean what they say.
 - **Type scale:** 11 px (dense labels, values, browser captions), 12 px (body, menu items), 13 px (tool headers, tab
   labels), 15 px (dialog titles). Three weights: 400, 500, 600. Values use IBM Plex Mono or `tabular-nums`.
-- **Rows:** collapsed tool header 22 px; slider row 22 px; checkbox/select row 22 px; list row 24 px. Visual pitch
-  stays tight while each control's hit area is at least 24×24 px (WCAG 2.2 target size), achieved by row height plus
-  spacing, not by padding the row.
+- **Rows:** collapsed tool header, slider row, checkbox/select row and list row are all 24 px. That is the smallest
+  pitch that keeps every control a 24×24 px target (WCAG 2.2 target size); 22 px rows fail it because adjacent
+  targets sit closer than 24 px. Capture One's 19 pt rows are denser than WCAG allows.
 - **Spacing:** 4 px grid; panel inner padding 8 px; 4 px between rows of a tool; 1 px hairline between tools.
 - **Icon buttons:** 16 px glyph in a 24 px square; tooltip with name and shortcut; `aria-label` always.
 - **Radii:** 2 px controls, 4 px panels and dialogs. No pills except toggles.
@@ -75,7 +75,7 @@ all-caps tab labels and 9 pt type are the parts we do not copy.
 
 ## 5. Control anatomy
 
-**Slider row:** `[label 84 px, right-aligned, 11 px] [track, flexible] [value field 44 px, editable]`
+**Slider row (24 px):** `[label 84 px, right-aligned, 11 px] [track, flexible] [value field 44 px, editable]`
 - Bipolar sliders fill from a centre tick; unipolar from the left. Plain tracks, no colour gradients.
 - Value field: type a number, scroll wheel ±1, arrow keys ±1, Shift ±10, Alt ±0.1. Units shown only where needed
   (K, EV, °).
@@ -85,7 +85,8 @@ all-caps tab labels and 9 pt type are the parts we do not copy.
 **Tool:** header `[chevron] [name 13 px] … [picker] [auto] [reset] [presets] [⋯]`. Only the icons the tool supports.
 Collapsed by default except the histogram and the tool last used. Alt-click a chevron to collapse all others.
 
-**Tool tab:** 16 px icon over an 11 px sentence-case label, 40 px tall, accent underline when active.
+**Tool tab:** ten 16 px icon tabs, 40 px tall, name and ⌘-number shortcut in the tooltip, accent underline when
+active; the active tab's name heads the panel (ten labelled tabs do not fit in 320 px at 11 px).
 
 ## 6. Every tool, in tabs
 
@@ -164,8 +165,8 @@ cost in the tooltip). Explanations go behind an ⓘ tooltip. An error the operat
 Run in a real browser at 1440×900 and 1920×1080 with three sample photos loaded:
 1. No visible text below 11 px (computed style). No `text-[Npx]` in components; ratchet test like AetherCast's
    `designRatchet.test.ts` that only lets the count go down.
-2. Slider row pitch ≤ 22 px; collapsed tool header ≤ 22 px; at 900 px height the Adjust tab shows ≥ 16 collapsed tools
-   without scrolling.
+2. Slider row pitch ≤ 24 px; collapsed tool header ≤ 24 px; at 900 px height the Adjust tab shows all of its tools
+   (15, with the default ones open) without scrolling.
 3. Every icon button has an accessible name and a hit area ≥ 24×24 px.
 4. Viewer area ≥ 62 % of the window at 1440×900 with default panels.
 5. Every tool in §6 is present in its tab (built or "Planned"); every visible slider has a registry id.
