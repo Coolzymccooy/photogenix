@@ -22,6 +22,23 @@ client delivery: the capabilities of Capture One, Evoto and Photoshop combined, 
   Gemini models, design quality, Dunni tracking, workload sharing). Read `design-quality.md` and the full standard at
   `~/.claude/standards/DESIGN_QUALITY_STANDARD.md` before any UI work.
 
+## Update 2026-12-08: studio shell correction comes first
+
+The operator rejected the Release 2 studio (PR #8): 9 px text from a 12 px root font size, 37 px slider rows, one
+flat panel with few tools, an empty variants rail, 12 px buttons and help sentences in the UI. Before any more engine
+or feature work:
+
+1. Read `docs/studio-shell-spec.md` in full. It is binding for layout, density, the complete tool list, cursor tools,
+   the browser and viewer, hardware control surfaces and text restraint, and it lists the measured Capture One
+   numbers to match.
+2. Merge `docs/product-plan` forward through your stacked branches so the spec is present.
+3. Work on a new branch `design/studio-shell-v2` off `release/2-develop-studio`, with its own issue and PR.
+4. Follow its order of work (section 11). Show the operator nothing until every gate in section 10 passes; report
+   each gate with its measured number, plus the side-by-side screenshots.
+5. Stop for approval. Release 3 waits until the shell is approved.
+
+Phase A and Releases 0–2 below stay as written for history; where they conflict with the spec, the spec wins.
+
 ## Phase A: design mapping (do this first, then stop for approval)
 
 The operator wants to see the look before any engine work. Deliver a design direction they can open and click
