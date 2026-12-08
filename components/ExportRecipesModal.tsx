@@ -224,18 +224,19 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
               )}
             </div>
 
-            <label className="flex items-center justify-between p-2.5 bg-sunken border border-line rounded-sm cursor-pointer text-xs">
-              <span className="flex items-center gap-2 text-pg-text">
+            <label className="flex items-center justify-between p-2.5 bg-sunken border border-line rounded-sm opacity-75 text-xs">
+              <span className="flex items-center gap-2 text-pg-text-2">
                 <input
                   type="checkbox"
-                  checked={active.includeC2pa}
-                  onChange={(e) => updateActive({ includeC2pa: e.target.checked })}
+                  checked={false}
+                  disabled
+                  onChange={() => {}}
                   className="accent-accent"
                 />
-                <span>Content Credentials (C2PA metadata flag)</span>
+                <span>Content Credentials (C2PA signing — coming in Release 3)</span>
               </span>
-              <span className={`text-[11px] ${active.includeC2pa ? 'text-ok' : 'text-pg-text-3'}`}>
-                {active.includeC2pa ? 'Ready' : 'Off'}
+              <span className="text-[11px] text-pg-text-3">
+                Unavailable
               </span>
             </label>
 

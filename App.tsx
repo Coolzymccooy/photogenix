@@ -810,7 +810,8 @@ const App: React.FC = () => {
     const baseAfter = activeVariant
       ? activeVariant.url
       : currentItem.processedUrl || currentItem.originalUrl;
-    const afterImage = developPreviewUrl || baseAfter;
+    const isCoordinateMode = sidebarMode === 'ai-tools' && activeTool === 'spot-heal-pro';
+    const afterImage = isCoordinateMode ? baseAfter : (developPreviewUrl || baseAfter);
     return currentItem.mediaType === 'image' ? (
       <div className="w-full h-full p-6">
         <ComparisonSlider
@@ -819,7 +820,7 @@ const App: React.FC = () => {
           afterImage={afterImage}
           isProcessing={isProcessing}
           processingMessage={loadingMessage}
-          isCoordinateMode={sidebarMode === 'ai-tools' && activeTool === 'spot-heal-pro'}
+          isCoordinateMode={isCoordinateMode}
           onCoordinateSelect={handleCoordinateSelect}
           spotRadius={spotRadius}
           onRefresh={loadSession}

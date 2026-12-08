@@ -296,7 +296,7 @@ export const DEFAULT_EXPORT_RECIPES: readonly ExportRecipeConfig[] = Object.free
     format: 'jpeg',
     quality: 92,
     namingPattern: '{Job}_{Filename}_{Variant}',
-    includeC2pa: true,
+    includeC2pa: false,
   },
   {
     id: 'rec-print-tiff16',
@@ -305,7 +305,7 @@ export const DEFAULT_EXPORT_RECIPES: readonly ExportRecipeConfig[] = Object.free
     format: 'tiff16',
     quality: 100,
     namingPattern: '{Job}_{Filename}_16bit',
-    includeC2pa: true,
+    includeC2pa: false,
   },
   {
     id: 'rec-proof-jpg',
