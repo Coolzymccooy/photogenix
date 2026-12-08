@@ -26,7 +26,8 @@ import { CullView } from './components/cull/CullView';
 import type { ExportMetadataOptions, GridType, R3Props, ViewRect } from './components/studio/r3Bodies';
 import { LibraryContext, useLibraryState } from './hooks/useLibrary';
 import { applyPortable, toPortable, DEFAULT_PROJECT_ID } from './services/catalog/catalog';
-import { readImportMetadata, readSidecars, baseKey, isSidecar } from './services/catalog/importMetadata';
+import { readImportMetadata, readSidecars, baseKey, isSidecar, pairKey } from './services/catalog/importMetadata';
+import { routeHotFolderFiles } from './services/catalog/hotFolderPairing';
 import { analyseImageUrl } from './services/catalog/imageAnalysis';
 import { buildXmpSidecar, sidecarNameFor } from './services/catalog/xmp';
 import { captureLine } from './services/catalog/exif';
@@ -663,7 +664,7 @@ const App: React.FC = () => {
     setSessionReady(true);
 
     // EXIF, embedded XMP and sidecars (IMG_0001.xmp next to IMG_0001.CR3) arrive a moment after the photos.
-    void Promise.all(validFiles.map((file) => readImportMetadata(file, sidecars.get(baseKey(file.name))))).then((metas) => {
+    void Promise.all(validFiles.map((file) => readImportMetadata(file, sidecars.get(pairKey(file))))).then((metas) => {
       const byId = new Map(newItems.map((it, i) => [it.id, metas[i]]));
       setItems((prev) =>
         prev.map((p) => {
@@ -673,7 +674,7 @@ const App: React.FC = () => {
           return m.meta ? applyPortable(withExif, m.meta) : withExif;
         }),
       );
-      const paired = validFiles.filter((f) => sidecars.has(baseKey(f.name))).length;
+      const paired = validFiles.filter((f) => sidecars.has(pairKey(f))).length;
       setImportStatus(`${validFiles.length} photos${paired ? `, ${paired} sidecars` : ''}`);
     });
 
@@ -1023,13 +1024,35 @@ const App: React.FC = () => {
     input.click();
   }, []);
 
+  const pendingSidecarsRef = useRef<ReadonlyMap<string, File>>(new Map());
+  const handleHotFiles = useCallback(
+    async (files: File[]) => {
+      const project = itemsForFlushRef.current.filter((p) => (p.projectId ?? DEFAULT_PROJECT_ID) === activeProjectIdRef.current);
+      const imported = new Set(project.map((p) => baseKey(p.fileName ?? '')));
+      const route = routeHotFolderFiles(files, pendingSidecarsRef.current, imported);
+      pendingSidecarsRef.current = route.pending;
+      if (route.lateSidecars.length) {
+        const metas = await readSidecars(route.lateSidecars.map((f) => f));
+        const byBase = new Map([...metas.entries()].map(([k, v]) => [k.slice(k.lastIndexOf('/') + 1), v]));
+        setItems((prev) =>
+          prev.map((p) => {
+            const meta = byBase.get(baseKey(p.fileName ?? ''));
+            return meta && (p.projectId ?? DEFAULT_PROJECT_ID) === activeProjectIdRef.current ? applyPortable(p, meta) : p;
+          }),
+        );
+      }
+      if (route.toImport.length) await processFiles([...route.toImport], 'image');
+    },
+    [processFiles],
+  );
+
   const startHot = useCallback(async () => {
     const handle = await startHotFolder(
-      (files) => void processFiles(files, 'image'),
+      (files) => void handleHotFiles(files),
       (message) => setStatusError(message),
     );
     if (handle) setHotFolder(handle);
-  }, [processFiles]);
+  }, [handleHotFiles]);
 
   const stopHot = useCallback(() => {
     hotFolder?.stop();
@@ -1039,8 +1062,13 @@ const App: React.FC = () => {
   useEffect(() => () => hotFolder?.stop(), [hotFolder]);
 
   const handleExportXmp = useCallback(async () => {
+    const baseCounts = lib.selected.reduce((m, it) => {
+      const k = sidecarNameFor(it.fileName ?? it.id).toLowerCase();
+      return m.set(k, (m.get(k) ?? 0) + 1);
+    }, new Map<string, number>());
     const files = lib.selected.map((it) => ({
-      name: sidecarNameFor(it.fileName ?? `${it.id}.jpg`),
+      // RAW+JPEG pairs share a base name; those use the full-name convention (IMG_0001.JPG.xmp) so neither is lost.
+      name: (baseCounts.get(sidecarNameFor(it.fileName ?? it.id).toLowerCase()) ?? 0) > 1 ? `${it.fileName ?? it.id}.xmp` : sidecarNameFor(it.fileName ?? `${it.id}.jpg`),
       blob: new Blob([buildXmpSidecar(toPortable(it), it.recipe)], { type: 'application/rdf+xml' }),
     }));
     try {

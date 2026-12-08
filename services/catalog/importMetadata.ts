@@ -13,6 +13,17 @@ export function baseKey(fileName: string): string {
   return (dot > 0 ? name.slice(0, dot) : name).toLowerCase();
 }
 
+/**
+ * Pairs a photo with its sidecar: folder (from `webkitRelativePath` on folder imports, empty for flat selections) plus
+ * base name, so day1/IMG_0001 and day2/IMG_0001 never share metadata.
+ */
+export function pairKey(file: { name: string; webkitRelativePath?: string }): string {
+  const rel = file.webkitRelativePath ?? '';
+  const slash = rel.lastIndexOf('/');
+  const dir = slash >= 0 ? rel.slice(0, slash).toLowerCase() : '';
+  return `${dir}/${baseKey(file.name)}`;
+}
+
 export function isSidecar(file: { name: string }): boolean {
   return file.name.toLowerCase().endsWith('.xmp');
 }
@@ -21,7 +32,7 @@ export async function readSidecars(files: readonly File[]): Promise<ReadonlyMap<
   const entries = await Promise.all(
     files.filter(isSidecar).map(async (f) => {
       try {
-        return [baseKey(f.name), parseXmp(await f.text()).meta] as const;
+        return [pairKey(f), parseXmp(await f.text()).meta] as const;
       } catch (err) {
         console.warn('[photogenix-import] unreadable sidecar', f.name, err);
         return null;
