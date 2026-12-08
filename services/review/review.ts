@@ -120,9 +120,13 @@ export function reviewScore(item: Reviewable, ctx: GroupContext): number {
   return focus - reviewIssues(item, ctx).length * 0.5;
 }
 
-/** The best photo of a group (the first one when nothing has been measured). */
+/**
+ * The best photo of a group (the first one when nothing has been measured). Rejects are never best, so a group whose
+ * photos are all rejected has none: Pick best must not overturn a reject.
+ */
 export function bestOfGroup<T extends Reviewable>(items: readonly T[]): T | undefined {
-  if (items.length === 0) return undefined;
+  const candidates = items.filter((i) => i.pick !== 'reject');
+  if (candidates.length === 0) return undefined;
   const ctx = groupContext(items);
-  return items.reduce((best, it) => (reviewScore(it, ctx) > reviewScore(best, ctx) ? it : best), items[0]);
+  return candidates.reduce((best, it) => (reviewScore(it, ctx) > reviewScore(best, ctx) ? it : best), candidates[0]);
 }

@@ -38,7 +38,16 @@ test('r4 smart search: describe photos, then search in plain language', async ({
   // Nothing is sent before the user presses Describe.
   expect(calls).toBe(0);
 
-  await smart.getByRole('button', { name: 'Describe 3' }).click();
+  // With the browser filtered, only the photos it shows are described.
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search photos' }).fill('b-bride');
+  await expect(page.locator('.pg-cell')).toHaveCount(1);
+  await smart.getByRole('button', { name: 'Describe 1' }).click();
+  await expect(smart.getByLabel('Photos described')).toHaveText('1 of 1', { timeout: 15_000 });
+  expect(calls).toBe(1);
+  await page.getByRole('button', { name: 'Clear search' }).click();
+
+  await smart.getByRole('button', { name: 'Describe 2' }).click();
   await expect(smart.getByLabel('Photos described')).toHaveText('3 of 3', { timeout: 15_000 });
   await expect(smart.getByRole('button', { name: 'Describe 0' })).toBeDisabled();
   expect(calls).toBe(3);

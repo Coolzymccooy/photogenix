@@ -57,9 +57,16 @@ export const CullView: React.FC<CullViewProps> = (p) => {
         : allGroups.map((g) => ({ ...g, itemIds: g.itemIds.filter((id) => (issues.get(id) ?? []).length > 0) })).filter((g) => g.itemIds.length > 0),
     [allGroups, issues, show],
   );
-  const bestIds = useMemo(() => allGroups.filter((g) => g.itemIds.length > 1).map((g) => g.bestId), [allGroups]);
+  const bestIds = useMemo(
+    () => allGroups.flatMap((g) => (g.itemIds.length > 1 && g.bestId ? [g.bestId] : [])),
+    [allGroups],
+  );
   const order = useMemo(() => groups.flatMap((g) => g.itemIds), [groups]);
-  const current = (p.selectedId && byId.get(p.selectedId)) || byId.get(order[0]);
+  // The current photo is always one the view shows: a selection hidden by the Issues view moves to the first shown.
+  const current = byId.get(p.selectedId && order.includes(p.selectedId) ? p.selectedId : order[0]);
+  useEffect(() => {
+    if (current && current.id !== p.selectedId) p.onSelect(current.id);
+  }, [current, p]);
   const groupIndex = groups.findIndex((g) => current && g.itemIds.includes(current.id));
   const selectedRef = useRef<HTMLButtonElement>(null);
 
@@ -151,7 +158,7 @@ export const CullView: React.FC<CullViewProps> = (p) => {
                 const it = byId.get(id);
                 if (!it) return null;
                 const selected = it.id === current?.id;
-                const best = allGroups.some((ag) => ag.id === g.id && ag.itemIds.length > 1) && g.bestId === id;
+                const best = Boolean(g.bestId) && allGroups.some((ag) => ag.id === g.id && ag.itemIds.length > 1) && g.bestId === id;
                 const its = issues.get(id) ?? [];
                 return (
                   <button

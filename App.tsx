@@ -1334,7 +1334,8 @@ const App: React.FC = () => {
       ].filter(Boolean)
     : ['No photo'];
   const captureInfo = currentItem ? captureLine(currentItem.exif).slice(0, 3) : [];
-  const describe = useDescribe(lib.selected.length > 1 ? lib.selected : lib.projectItems.filter((i) => !i.trashedAt), setItems);
+  // Describes the multi-selection, else exactly what the browser shows (album, filter, search), never the whole project.
+  const describe = useDescribe(lib.selected.length > 1 ? lib.selected : lib.visible, setItems);
   const r3Props: R3Props = {
     onAddImage: () => handleAddFile('image'),
     onAddFolder: handleAddFolder,

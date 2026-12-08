@@ -19,8 +19,11 @@ export const DEFAULT_SIMILARITY: SimilarityOptions = Object.freeze({ maxDistance
 export interface SimilarityGroup {
   readonly id: string;
   readonly itemIds: readonly string[];
-  /** The best photo in the group: sharpest face (or frame), fewest issues, never a reject (first if none were analysed). */
-  readonly bestId: string;
+  /**
+   * The best photo in the group: sharpest face (or frame), fewest issues, never a reject (first if none were
+   * analysed). Undefined when every photo in the group is rejected.
+   */
+  readonly bestId?: string;
 }
 
 function captureMs(item: ProjectItem): number | undefined {
@@ -37,8 +40,8 @@ function isSimilar(a: ProjectItem, b: ProjectItem, o: SimilarityOptions): boolea
   return d <= (burst ? o.burstDistance : o.maxDistance);
 }
 
-function bestOf(items: readonly ProjectItem[]): string {
-  return (bestOfGroup(items) ?? items[0]).id;
+function bestOf(items: readonly ProjectItem[]): string | undefined {
+  return bestOfGroup(items)?.id;
 }
 
 /**

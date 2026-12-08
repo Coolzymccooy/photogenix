@@ -55,15 +55,28 @@ test('r4 assisted review: faces, issues, best of group, pick best, focus on the 
   await page.keyboard.press('f');
   await expect(dlg.locator('.pg-cull-facebox')).toHaveCount(0);
 
-  // The issues view shows only the photos with problems.
+  // The issues view shows only the photos with problems, and moves the current photo onto one of them.
+  await dlg.locator('.pg-cull-cell[aria-label^="bride-sharp"]').click();
   await dlg.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Issues 2$/ }).click();
   await expect(dlg.locator('.pg-cull-cell')).toHaveCount(2);
+  await expect(dlg.locator('.pg-cull-cell.is-selected')).toHaveCount(1);
+  expect(await footer(page)).not.toContain('bride-sharp');
   await dlg.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'All' }).click();
 
   // Pick best flags the best of each group only.
   await dlg.getByRole('button', { name: 'Pick best 1' }).click();
   await expect(dlg.getByLabel('Cull counts')).toContainText('1 picks');
   await expect(dlg.locator('.pg-cull-cell[aria-label^="bride-sharp"] [aria-label="Pick"]')).toHaveCount(1);
+
+  // Pick best never overturns a reject: with every photo rejected there is nothing to pick.
+  for (const name of ['bride-sharp', 'bride-blurred', 'bride-bright']) {
+    await dlg.locator(`.pg-cull-cell[aria-label^="${name}"]`).click();
+    if (name === 'bride-sharp') await page.keyboard.press('u');
+    await page.keyboard.press('x');
+  }
+  await expect(dlg.getByLabel('Cull counts')).toContainText('0 picks · 3 rejects');
+  await expect(dlg.getByRole('button', { name: 'Pick best 0' })).toBeDisabled();
+  await expect(dlg.locator('.pg-cull-badge')).toHaveCount(0);
 
   e.dump();
   expect(e.errs.filter((x) => !x.includes('XNNPACK'))).toEqual([]);

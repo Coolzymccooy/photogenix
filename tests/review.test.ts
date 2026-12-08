@@ -101,6 +101,10 @@ describe('bestOfGroup', () => {
     expect(bestOfGroup([{ id: 'a' }, { id: 'b' }])?.id).toBe('a');
     expect(bestOfGroup([])).toBeUndefined();
   });
+
+  it('has no best when every photo is rejected', () => {
+    expect(bestOfGroup([{ id: 'a', sharpness: 400, pick: 'reject' as const }, { id: 'b', pick: 'reject' as const }])).toBeUndefined();
+  });
 });
 
 describe('face tiles', () => {
