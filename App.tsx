@@ -1476,7 +1476,7 @@ const App: React.FC = () => {
             generateTools={generateTools}
           />
         )}
-        <main className="flex flex-col flex-1 min-w-0 relative" aria-label="Photo">
+        <main className="pg-main flex flex-col flex-1 relative" aria-label="Photo">
           <h1 className="pg-sr-only">PhotoGenix studio</h1>
           {showTools && !focusView && (
             <ResizeHandle

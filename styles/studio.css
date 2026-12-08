@@ -41,7 +41,9 @@
 .pg-resize-handle:hover, .pg-resize-handle:focus-visible { background: var(--pg-accent-line); outline: none; }
 
 /* ---- tool panel ---- */
-.pg-panel { display: flex; flex-direction: column; width: var(--pg-panel-w); min-width: 280px; max-width: 440px; background: var(--pg-pane); border-right: 1px solid var(--pg-hairline); min-height: 0; flex-shrink: 0; }
+.pg-panel { display: flex; flex-direction: column; width: var(--pg-panel-w); min-width: 280px; max-width: 440px; background: var(--pg-pane); border-right: 1px solid var(--pg-hairline); min-height: 0; flex-shrink: 1; }
+/* The photo keeps at least this much room: widened side panels give way before the viewer's controls are squeezed out. */
+.pg-main { min-width: 420px; }
 .pg-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: var(--pg-tabs-h); border-bottom: 1px solid var(--pg-hairline); }
 .pg-tab { display: flex; align-items: center; justify-content: center; color: var(--pg-text-3); border-bottom: 2px solid transparent; }
 .pg-tab:hover { color: var(--pg-text); background: var(--pg-elevated); }
@@ -107,16 +109,21 @@
 .pg-meta-grid dd { color: var(--pg-text); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- viewer ---- */
-.pg-viewer { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; background: var(--pg-viewer); }
-.pg-viewer-bar { display: flex; align-items: center; gap: 6px; height: var(--pg-bar-h); padding: 0 8px; font-size: var(--pg-fs-xs); color: var(--pg-text-2); background: var(--pg-ground); font-variant-numeric: tabular-nums; }
+.pg-viewer { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; background: var(--pg-viewer); container-type: inline-size; container-name: viewer; }
+.pg-viewer-bar { display: flex; align-items: center; gap: 6px; overflow: hidden; height: var(--pg-bar-h); padding: 0 8px; font-size: var(--pg-fs-xs); color: var(--pg-text-2); background: var(--pg-ground); font-variant-numeric: tabular-nums; }
 .pg-viewer-bar.is-top { border-bottom: 1px solid var(--pg-hairline); }
 .pg-viewer-bar.is-bottom { border-top: 1px solid var(--pg-hairline); }
-.pg-readout { font-family: var(--font-mono); display: inline-flex; gap: 8px; min-width: 150px; }
+.pg-readout { font-family: var(--font-mono); display: inline-flex; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; flex-shrink: 1; }
+.pg-viewer-bar > * { flex-shrink: 0; }
+.pg-viewer-bar > .pg-readout { flex-shrink: 1; }
+/* The zoom controls always stay reachable: on a narrow viewer the readout, then Surround, give way first. */
+@container viewer (max-width: 560px) { .pg-viewer-surround { display: none; } }
+@container viewer (max-width: 420px) { .pg-readout { display: none; } }
 .pg-viewer-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .pg-value-overlay { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); padding: 4px 10px; border-radius: 4px; background: var(--pg-elevated); border: 1px solid var(--pg-hairline-strong); color: var(--pg-text); font-size: var(--pg-fs-md); font-variant-numeric: tabular-nums; pointer-events: none; z-index: 60; }
 
 /* ---- browser ---- */
-.pg-browser { display: flex; flex-direction: column; width: var(--pg-browser-w); min-width: 120px; max-width: 360px; background: var(--pg-pane); border-left: 1px solid var(--pg-hairline); flex-shrink: 0; min-height: 0; }
+.pg-browser { display: flex; flex-direction: column; width: var(--pg-browser-w); min-width: 120px; max-width: 360px; background: var(--pg-pane); border-left: 1px solid var(--pg-hairline); flex-shrink: 1; min-height: 0; }
 .pg-browser-head { display: flex; align-items: center; gap: 2px; height: var(--pg-bar-h); padding: 0 4px 0 8px; border-bottom: 1px solid var(--pg-hairline); font-size: var(--pg-fs-xs); color: var(--pg-text-2); font-variant-numeric: tabular-nums; }
 .pg-browser-list { list-style: none; margin: 0; flex: 1; overflow-y: auto; padding: 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; align-content: start; }
 .pg-cell { position: relative; padding: 4px; border-radius: 2px; border: 1px solid transparent; text-align: left; }

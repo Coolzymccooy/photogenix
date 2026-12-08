@@ -107,7 +107,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
   const [clipUrl, setClipUrl] = useState<string | null>(null);
   const [surround, setSurround] = useState<Surround>('dark');
   const pixelsRef = useRef<PixelSource | null>(null);
-  const drag = useRef<{ kind: 'pan' | 'split' | 'crop' | 'straighten'; x: number; y: number; px: number; py: number; fx: number; fy: number } | null>(null);
+  const drag = useRef<{ kind: 'pan' | 'split' | 'crop' | 'straighten'; x: number; y: number; px: number; py: number; fx: number; fy: number; toggle?: boolean } | null>(null);
   const [gestureShape, setGestureShape] = useState<{ kind: 'crop' | 'straighten'; x0: number; y0: number; x1: number; y1: number } | null>(null);
 
   const { afterUrl, showClipping } = p;
@@ -206,12 +206,20 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
       setGestureShape({ kind: p.gesture, x0: at.x, y0: at.y, x1: at.x, y1: at.y });
       return;
     }
-    const zoomed = p.zoom !== 'fit' && (dispW > boxW || dispH > stage.h);
+    const zoomed = dispW > boxW || dispH > stage.h;
     if (p.compare === 'split' && !p.panEnabled && pt) {
       drag.current = { kind: 'split', x: e.clientX, y: e.clientY, px: 0, py: 0, fx: 0, fy: 0 };
       setSplit(pt.fx * 100);
+    } else if (p.panEnabled && p.zoom === 'fit' && pt && natural && !sideBySide) {
+      // Nothing to pan at Fit: the hand zooms to 100 % on the pressed point, then pans from there.
+      const s2 = Math.max(1, nextScale(1));
+      const start = { x: natural.w * s2 * (0.5 - pt.fx), y: natural.h * s2 * (0.5 - pt.fy) };
+      p.onZoomChange(s2);
+      window.requestAnimationFrame(() => setPan(start));
+      drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, px: start.x, py: start.y, fx: 0, fy: 0 };
     } else if (zoomed || p.panEnabled) {
-      drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, px: panX, py: panY, fx: 0, fy: 0 };
+      // With the hand, a click that does not drag goes back to Fit (a drag pans).
+      drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, px: panX, py: panY, fx: 0, fy: 0, toggle: p.panEnabled && zoomed };
     }
   };
 
@@ -222,13 +230,15 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
 
   const stepZoom = (dir: 1 | -1) => p.onZoomChange(nextScale(dir));
 
-  /** Zooms one step and centres the clicked image point. */
-  const zoomAt = (dir: 1 | -1, fx: number, fy: number) => {
+  /** Zooms to a scale and centres an image point. */
+  const zoomTo = (s2: number, fx: number, fy: number) => {
     if (!natural) return;
-    const s2 = nextScale(dir);
     p.onZoomChange(s2);
     window.requestAnimationFrame(() => setPan({ x: natural.w * s2 * (0.5 - fx), y: natural.h * s2 * (0.5 - fy) }));
   };
+
+  /** Zooms one step and centres the clicked image point. */
+  const zoomAt = (dir: 1 | -1, fx: number, fy: number) => zoomTo(nextScale(dir), fx, fy);
 
   const centerOn = (fx: number, fy: number) => {
     if (!natural) return;
@@ -255,9 +265,13 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
     const d = drag.current;
     drag.current = null;
     setGestureShape(null);
+    const dx = d ? e.clientX - d.x : 0;
+    const dy = d ? e.clientY - d.y : 0;
+    if (d?.kind === 'pan' && d.toggle && Math.hypot(dx, dy) < 4) {
+      p.onZoomChange('fit');
+      return;
+    }
     if (!d || (d.kind !== 'crop' && d.kind !== 'straighten')) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
     if (Math.hypot(dx, dy) < 6) return;
     if (d.kind === 'straighten') {
       p.onStraighten(lineTilt(dx, dy));
@@ -308,16 +322,18 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
           <span>L {L ?? '–'}</span>
         </span>
         <span className="flex-1" />
-        <Segmented<Surround>
-          label="Surround"
-          value={surround}
-          options={[
-            { value: 'dark', label: 'Dark' },
-            { value: 'mid', label: 'Grey' },
-            { value: 'light', label: 'Light' },
-          ]}
-          onChange={setSurround}
-        />
+        <span className="pg-viewer-surround">
+          <Segmented<Surround>
+            label="Surround"
+            value={surround}
+            options={[
+              { value: 'dark', label: 'Dark' },
+              { value: 'mid', label: 'Grey' },
+              { value: 'light', label: 'Light' },
+            ]}
+            onChange={setSurround}
+          />
+        </span>
         <button type="button" className="pg-chip-btn" aria-pressed={p.zoom === 'fit'} onClick={() => p.onZoomChange('fit')} title="Fit (⌘0)">
           Fit
         </button>
@@ -335,7 +351,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
       <div
         ref={stageRef}
         className="pg-viewer-stage"
-        style={{ background: SURROUND_BG[surround], cursor: p.healMode ? 'none' : p.pickMode ? 'copy' : p.gesture === 'zoom' ? 'zoom-in' : p.gesture !== 'none' ? 'crosshair' : p.panEnabled || p.zoom !== 'fit' ? 'grab' : p.compare === 'split' ? 'col-resize' : 'crosshair' }}
+        style={{ background: SURROUND_BG[surround], cursor: p.healMode ? 'none' : p.pickMode ? 'copy' : p.gesture === 'zoom' ? 'zoom-in' : p.gesture !== 'none' ? 'crosshair' : p.panEnabled && p.zoom === 'fit' ? 'zoom-in' : p.panEnabled || p.zoom !== 'fit' ? 'grab' : p.compare === 'split' ? 'col-resize' : 'crosshair' }}
         onPointerMove={onMove}
         onPointerDown={onDown}
         onPointerUp={finishGesture}
