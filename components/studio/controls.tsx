@@ -62,6 +62,8 @@ export const ValueOverlay: React.FC = () => {
 
 interface SliderRowProps {
   def: ParamDef;
+  /** Tool name, so the value field's accessible name is unique ("Dehaze amount value"). */
+  context?: string;
   value: number;
   disabled?: boolean;
   onInput: (value: number) => void;
@@ -72,8 +74,9 @@ function wheelSteps(e: React.WheelEvent): number {
   return e.deltaY < 0 ? 1 : -1;
 }
 
-export const SliderRow: React.FC<SliderRowProps> = ({ def, value, disabled = false, onInput, onCommit }) => {
+export const SliderRow: React.FC<SliderRowProps> = ({ def, context, value, disabled = false, onInput, onCommit }) => {
   const [draft, setDraft] = useState<string | null>(null);
+  const cancelled = useRef(false);
   const inputId = `param-${def.id}`;
   const modified = Math.abs(value - def.def) > def.fine / 2;
   const bipolar = def.min < 0 && def.max > 0 && def.def > def.min && def.def < def.max;
@@ -128,7 +131,7 @@ export const SliderRow: React.FC<SliderRowProps> = ({ def, value, disabled = fal
       <input
         type="text"
         inputMode="decimal"
-        aria-label={`${def.label} value`}
+        aria-label={context ? `${context} ${def.label.toLowerCase()} value` : `${def.label} value`}
         className={`pg-slider-value ${modified ? 'is-modified' : ''}`}
         value={draft ?? formatParam(def, value)}
         disabled={disabled}
@@ -138,7 +141,9 @@ export const SliderRow: React.FC<SliderRowProps> = ({ def, value, disabled = fal
         }}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
-          if (draft !== null) {
+          if (cancelled.current) {
+            cancelled.current = false;
+          } else if (draft !== null) {
             const parsed = Number(draft.replace(',', '.'));
             if (Number.isFinite(parsed)) commitAndAnnounce(parsed);
           }
@@ -147,6 +152,8 @@ export const SliderRow: React.FC<SliderRowProps> = ({ def, value, disabled = fal
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
           if (e.key === 'Escape') {
+            e.stopPropagation();
+            cancelled.current = true;
             setDraft(null);
             (e.target as HTMLInputElement).blur();
           }

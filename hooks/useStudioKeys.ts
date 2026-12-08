@@ -19,6 +19,12 @@ export interface StudioKeyActions {
   cull: () => void;
   reset: () => void;
   rotate: (dir: 1 | -1) => void;
+  zoomStep: (dir: 1 | -1) => void;
+  fit: () => void;
+  toggleTools: () => void;
+  toggleBrowser: () => void;
+  toggleFocusView: () => void;
+  escape: () => boolean;
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -33,15 +39,39 @@ export function useStudioKeys(actions: StudioKeyActions): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const a = ref.current;
+      // Esc closes the top dialog or overlay even while typing in it.
+      if (e.key === 'Escape' && a.escape()) {
+        e.preventDefault();
+        return;
+      }
       if (!a.enabled || isTyping(e.target)) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key;
 
+      // Tabs: ⌥1–⌥0 (by physical key, since ⌥ changes the typed character on macOS).
+      if (e.altKey && !mod && /^Digit[0-9]$/.test(e.code)) {
+        e.preventDefault();
+        a.setTab(TABS['1234567890'.indexOf(e.code.slice(5))].id);
+        return;
+      }
+
+      if (mod && e.altKey && (e.code === 'KeyT' || e.code === 'KeyB')) {
+        e.preventDefault();
+        if (e.code === 'KeyT') a.toggleTools();
+        else a.toggleBrowser();
+        return;
+      }
+
       if (mod) {
-        const tabIndex = '1234567890'.indexOf(key);
-        if (tabIndex >= 0 && !e.shiftKey) {
+        if (key === '=' || key === '+') {
           e.preventDefault();
-          a.setTab(TABS[tabIndex].id);
+          a.zoomStep(1);
+        } else if (key === '-' || key === '_') {
+          e.preventDefault();
+          a.zoomStep(-1);
+        } else if (key === '0') {
+          e.preventDefault();
+          a.fit();
         } else if (key.toLowerCase() === 'g') {
           e.preventDefault();
           a.toggleGrid();
@@ -72,6 +102,10 @@ export function useStudioKeys(actions: StudioKeyActions): void {
         return;
       }
       switch (key) {
+        case 'f':
+        case 'F':
+          a.toggleFocusView();
+          return;
         case 'p':
         case 'P':
           a.pick('pick');

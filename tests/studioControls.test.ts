@@ -13,6 +13,7 @@ import { neutralWhiteBalance } from '../services/controls/whiteBalancePicker';
 import { DEFAULT_FILTER, matchesFilter, setColorTag, setPick, setRating } from '../services/library';
 import { TABS, TOOLS, toolsForTab } from '../components/studio/toolCatalog';
 import { CURSOR_TOOLS, cursorToolForKey } from '../components/studio/cursorTools';
+import { lineTilt } from '../components/studio/Viewer';
 import { createDefaultRecipe } from '../services/variantManager';
 import type { ProjectItem } from '../types';
 
@@ -158,5 +159,16 @@ describe('white balance picker', () => {
   it('rejects black and clipped samples', () => {
     expect(neutralWhiteBalance([0, 0, 0])).toBeNull();
     expect(neutralWhiteBalance([255, 255, 255])).toBeNull();
+  });
+});
+
+describe('straighten line tilt', () => {
+  it('measures tilt from the nearest horizontal or vertical, clockwise positive', () => {
+    expect(lineTilt(100, 0)).toBeCloseTo(0, 5);
+    expect(lineTilt(100, 10)).toBeCloseTo(5.71, 1);
+    expect(lineTilt(-100, -10)).toBeCloseTo(5.71, 1);
+    expect(lineTilt(100, -10)).toBeCloseTo(-5.71, 1);
+    expect(lineTilt(10, 100)).toBeCloseTo(-5.71, 1);
+    expect(lineTilt(0, 100)).toBeCloseTo(0, 5);
   });
 });

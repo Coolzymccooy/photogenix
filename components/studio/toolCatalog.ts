@@ -48,16 +48,16 @@ export interface TabDef {
 }
 
 export const TABS: readonly TabDef[] = Object.freeze([
-  { id: 'library', label: 'Library', shortcut: '⌘1' },
-  { id: 'tether', label: 'Tether', shortcut: '⌘2' },
-  { id: 'shape', label: 'Shape', shortcut: '⌘3' },
-  { id: 'style', label: 'Style', shortcut: '⌘4' },
-  { id: 'adjust', label: 'Adjust', shortcut: '⌘5' },
-  { id: 'retouch', label: 'Retouch', shortcut: '⌘6' },
-  { id: 'refine', label: 'Refine', shortcut: '⌘7' },
-  { id: 'generate', label: 'Generate', shortcut: '⌘8' },
-  { id: 'export', label: 'Export', shortcut: '⌘9' },
-  { id: 'deliver', label: 'Deliver', shortcut: '⌘0' },
+  { id: 'library', label: 'Library', shortcut: '⌥1' },
+  { id: 'tether', label: 'Tether', shortcut: '⌥2' },
+  { id: 'shape', label: 'Shape', shortcut: '⌥3' },
+  { id: 'style', label: 'Style', shortcut: '⌥4' },
+  { id: 'adjust', label: 'Adjust', shortcut: '⌥5' },
+  { id: 'retouch', label: 'Retouch', shortcut: '⌥6' },
+  { id: 'refine', label: 'Refine', shortcut: '⌥7' },
+  { id: 'generate', label: 'Generate', shortcut: '⌥8' },
+  { id: 'export', label: 'Export', shortcut: '⌥9' },
+  { id: 'deliver', label: 'Deliver', shortcut: '⌥0' },
 ]);
 
 const planned = (tab: TabId, id: string, label: string, release: number): ToolDef => ({

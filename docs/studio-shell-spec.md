@@ -51,8 +51,8 @@ all-caps tab labels and 9 pt type are the parts we do not copy.
 ```
 
 - At 1440×900 the viewer gets at least 900×780 px. At 1920×1080 at least 1380×970.
-- Tab, F7-style toggles: hide tools (⌘T), hide browser (⌘B), hide toolbar, full-screen viewer (F). Every panel
-  edge drags to resize; widths persist per workspace.
+- Toggles: hide tools (⌘⌥T), hide browser (⌘⌥B), full-screen viewer with no chrome (F, Esc to leave). Tab stays
+  keyboard navigation. Every panel edge drags to resize; widths persist.
 - Workspaces: Default, Simplified, Portrait retouch, Tethered, Dual monitor (browser on second window). Save, load,
   reset. Tools can be dragged between tabs, into a floating palette, or removed; a tab's ⋯ menu adds tools.
 - Variants move into the browser (a stacked badge on the thumbnail, expanded on click) and into Layers. No permanent
@@ -85,7 +85,7 @@ all-caps tab labels and 9 pt type are the parts we do not copy.
 **Tool:** header `[chevron] [name 13 px] … [picker] [auto] [reset] [presets] [⋯]`. Only the icons the tool supports.
 Collapsed by default except the histogram and the tool last used. Alt-click a chevron to collapse all others.
 
-**Tool tab:** ten 16 px icon tabs, 40 px tall, name and ⌘-number shortcut in the tooltip, accent underline when
+**Tool tab:** ten 16 px icon tabs, 40 px tall, name and ⌥-number shortcut in the tooltip, accent underline when
 active; the active tab's name heads the panel (ten labelled tabs do not fit in 320 px at 11 px).
 
 ## 6. Every tool, in tabs
@@ -104,7 +104,7 @@ in Layers, face retouch in Retouch, AI denoise in Refine); only tools that gener
 | Retouch | People (face picker), Face skin, Stray hair, Eyes, Teeth, Body skin, Skin tone, Liquify and shape |
 | Refine | Navigator, Focus loupe, Sharpening, Noise reduction, Film grain, Dust and spots, Purple fringing, Moiré |
 | Generate | Background swap, Object erase, Relight, Expand canvas, Restyle, Composite (every result lands as a layer with prompt, model, likeness check, opacity) |
-| Export | Recipes, Location and naming, Format and size, Watermark, Metadata, Content credentials, Proofing |
+| Export | Recipes (location, naming, format and size are set per recipe in its dialog), Watermark, Metadata, Content credentials, Proofing |
 | Deliver | Client galleries, Find me, Favourites, Orders and prints |
 
 Cursor tools in the toolbar, each with a single-key shortcut shown in its tooltip: Pan (H), Zoom (Z), Crop (C),
@@ -115,7 +115,8 @@ Clone (S), WB picker (W), Colour picker (I), Annotate (N). Long-press opens vari
 
 - Browser cell: thumbnail, variant badge (number of variants), select box, 0–5 stars, colour tag, file name (11 px,
   ellipsis in the middle). Header: count ("1 of 11"), sort, filter, search, grid/strip toggle, cell size slider.
-- Keyboard: 0–5 rate, 6–9/- colour tags, P/X pick/reject, arrows move, Space toggles 100 %.
+- Keyboard: 0–5 rate, 6–9 and - = \\ colour tags, P/X/U pick/reject/clear, arrows move, Space toggles 100 %,
+  ⌘+ / ⌘− zoom, ⌘0 fit, ⌥1–⌥0 tool tabs, Esc closes the top dialog.
 - Viewer header: single/multi/primary-only layout, layer picker, R G B L readout under the cursor (0–255), zoom field.
 - Viewer footer: ISO, shutter, aperture, focal length, file name, rating dots, colour tag.
 - Overlays (from the toolbar): Before/after (split, side by side, toggle with Y), grid, exposure warning, focus

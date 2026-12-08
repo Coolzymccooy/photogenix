@@ -94,7 +94,7 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
         window.setTimeout(() => URL.revokeObjectURL(url), 5000);
       }
 
-      setStatusMessage(`Exported ${enabledRecipes.length} file${enabledRecipes.length === 1 ? '' : 's'} via Rust engine.`);
+      setStatusMessage(`Exported ${enabledRecipes.length} file${enabledRecipes.length === 1 ? '' : 's'}`);
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : '';
       if (rawMsg.includes('WASM_ENGINE_ERROR')) {
@@ -252,7 +252,7 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
                   onChange={() => {}}
                   className="accent-accent"
                 />
-                <span>Content Credentials (C2PA signing — coming in Release 3)</span>
+                <span title="C2PA signing arrives in Release 6">Content credentials</span>
               </span>
               <span className="text-[11px] text-pg-text-3">
                 Unavailable
@@ -269,7 +269,7 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
 
         <div className="px-4 py-3 bg-ground border-t border-line flex items-center justify-between">
           <span className="text-[11px] font-mono text-pg-text-3">
-            Full-resolution Rust engine · 0 credits
+            Full resolution
           </span>
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={onClose}>

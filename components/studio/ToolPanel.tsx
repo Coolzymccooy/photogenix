@@ -112,6 +112,7 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
             <SliderRow
               key={id}
               def={def}
+              context={t.label}
               value={recipe[def.key]}
               onInput={(v) => onChangeRecipe(withParam(recipe, def, v), false)}
               onCommit={(v) => onChangeRecipe(withParam(recipe, def, v), true)}
@@ -125,6 +126,7 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
             <RotationButtons recipe={recipe} onChange={(r) => onChangeRecipe(r, true)} />
             <SliderRow
               def={def}
+              context={t.label}
               value={recipe[def.key]}
               onInput={(v) => onChangeRecipe(withParam(recipe, def, v), false)}
               onCommit={(v) => onChangeRecipe(withParam(recipe, def, v), true)}

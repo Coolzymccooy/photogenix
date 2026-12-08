@@ -19,7 +19,7 @@ import { CreationModal } from './components/CreationModal';
 import { Toolbar } from './components/studio/Toolbar';
 import { ToolPanel } from './components/studio/ToolPanel';
 import { Browser } from './components/studio/Browser';
-import { Viewer, type CompareMode, type ZoomLevel } from './components/studio/Viewer';
+import { Viewer, type CompareMode, type CropRect, type ViewerGesture, type ViewerHandle, type ZoomLevel } from './components/studio/Viewer';
 import { SurfacesDialog } from './components/studio/SurfacesDialog';
 import { ResizeHandle } from './components/studio/ResizeHandle';
 import { announceValue } from './components/studio/controls';
@@ -28,7 +28,7 @@ import { TABS, type TabId } from './components/studio/toolCatalog';
 import { loadPixels, readPixel } from './components/studio/pixels';
 import { useStudioKeys } from './hooks/useStudioKeys';
 import { useControlSurfaces } from './hooks/useControlSurfaces';
-import { getParam, nudgeParam, setParamNormalized, formatParam } from './services/controls/paramRegistry';
+import { getParam, nudgeParam, setParamNormalized, formatParam, withParam } from './services/controls/paramRegistry';
 import { neutralWhiteBalance } from './services/controls/whiteBalancePicker';
 import type { SurfaceEvent } from './services/controls/surfaceMapping';
 import {
@@ -80,6 +80,12 @@ import { PackageOpen } from 'lucide-react';
 import { ToolType, ProjectItem, HistoryItem, MediaType } from './types';
 
 type ViewState = 'landing' | 'app';
+
+/**
+ * The engine samples src = R(-angle)·out (engine/core/src/image_buf.rs), so a positive rotation_deg turns the
+ * picture clockwise on screen. Levelling a line that tilts clockwise by t therefore needs -t.
+ */
+const STRAIGHTEN_SIGN = -1;
 
 const RAW_EXTENSIONS = [
   'dng', 'cr2', 'cr3', 'crw', 'nef', 'nrw', 'arw', 'sr2', 'srf',
@@ -227,8 +233,14 @@ const App: React.FC = () => {
           seededHistories[it.id] = createRecipeHistory(it.recipe || createDefaultRecipe());
         }
         setRecipeHistories(seededHistories);
-        setItems(hydrated);
-        setSelectedIds(prev => (prev.length > 0 && hydrated.some(li => prev.includes(li.id))) ? prev : [hydrated[0].id]);
+        const ordered = [...hydrated].sort((a, b) => (a.importedAt ?? 0) - (b.importedAt ?? 0));
+        const savedSelection = localStorage.getItem('pg.studio.selected.v1');
+        setItems(ordered);
+        setSelectedIds(prev =>
+          prev.length > 0 && ordered.some(li => prev.includes(li.id))
+            ? prev
+            : [ordered.find(li => li.id === savedSelection)?.id ?? ordered[0].id],
+        );
         setViewState('app');
       }
     } catch (err) {
@@ -249,9 +261,29 @@ const App: React.FC = () => {
     if (items.length > 0 && sessionReady) {
       saveTimeout.current = setTimeout(() => {
         StorageService.saveWorkspace(items);
-      }, 5000);
+      }, 800);
     }
   }, [items, sessionReady]);
+
+  // Flush the workspace when the window is hidden or closed so recent edits survive a reload.
+  const itemsForFlushRef = useRef(items);
+  itemsForFlushRef.current = items;
+  useEffect(() => {
+    const flush = () => {
+      if (itemsForFlushRef.current.length > 0) void StorageService.saveWorkspace(itemsForFlushRef.current);
+    };
+    const onVisibility = () => document.visibilityState === 'hidden' && flush();
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (selectedIds[0]) localStorage.setItem('pg.studio.selected.v1', selectedIds[0]);
+  }, [selectedIds]);
 
   const currentItem = useMemo(() => items.find(i => i.id === selectedIds[0]), [items, selectedIds]);
 
@@ -591,6 +623,7 @@ const App: React.FC = () => {
         isRaw,
         fileExtension: ext,
         fileName: file.name,
+        importedAt: Date.now() + newItems.length,
       };
       newItems.push(item);
       if (needsNativeDecode) itemsNeedingNativeDecode.push(item);
@@ -709,7 +742,7 @@ const App: React.FC = () => {
         }
       } else if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setIsPromptBarOpen(v => !v);
+        if (currentItem) setIsPromptBarOpen(v => !v);
       } else if (e.key.toLowerCase() === 'e' && !e.shiftKey) {
         e.preventDefault();
         if (currentItem) setIsExportOpen(true);
@@ -838,6 +871,10 @@ const App: React.FC = () => {
         };
       }));
 
+      const failed = results.filter((r) => (r as { error?: boolean }).error).length;
+      if (failed > 0) {
+        setStatusError(failed === results.length ? `${toolLabel} failed` : `${toolLabel} failed on ${failed} of ${results.length}`);
+      }
       setLastOpTime(Date.now() - startTime);
       Analytics.trackPerformance('tool_process', Date.now() - startTime);
     } finally {
@@ -889,6 +926,12 @@ const App: React.FC = () => {
 
   const visibleItems = useMemo(() => items.filter((i) => matchesFilter(i, filter)), [items, filter]);
 
+  // When a filter hides the photo being edited, move to the first photo still shown.
+  useEffect(() => {
+    if (visibleItems.length === 0 || visibleItems.some((i) => i.id === selectedIds[0])) return;
+    setSelectedIds([visibleItems[0].id]);
+  }, [visibleItems, selectedIds]);
+
   const updateItem = useCallback((id: string, fn: (p: ProjectItem) => ProjectItem) => {
     setItems((prev) => prev.map((p) => (p.id === id ? fn(p) : p)));
   }, []);
@@ -916,17 +959,72 @@ const App: React.FC = () => {
     const def = CURSOR_TOOLS.find((t) => t.id === id);
     if (def?.tab) setTab(def.tab);
     if (id === 'heal') setActiveTool('spot-heal-pro');
-    if (id === 'zoom') setZoom((z) => (z === 'fit' ? 1 : 'fit'));
   }, []);
+
+  const viewerRef = useRef<ViewerHandle>(null);
+  const [showTools, setShowTools] = useState(true);
+  const [showBrowser, setShowBrowser] = useState(true);
+  const [focusView, setFocusView] = useState(false);
+
+  const viewerGesture: ViewerGesture = cursorTool === 'zoom' ? 'zoom' : cursorTool === 'crop' ? 'crop' : cursorTool === 'straighten' ? 'straighten' : 'none';
+
+  /** A box drawn on the displayed image narrows the current crop (crop is applied after 90° turns and flips). */
+  const handleViewerCrop = useCallback(
+    (r: CropRect) => {
+      const cw = currentRecipe.crop_w;
+      const ch = currentRecipe.crop_h;
+      updateCurrentRecipe(
+        {
+          ...currentRecipe,
+          crop_x: currentRecipe.crop_x + r.x0 * cw,
+          crop_y: currentRecipe.crop_y + r.y0 * ch,
+          crop_w: Math.max(0.02, (r.x1 - r.x0) * cw),
+          crop_h: Math.max(0.02, (r.y1 - r.y0) * ch),
+        },
+        true,
+      );
+      announceValue('Crop', `${Math.round((r.x1 - r.x0) * 100)} × ${Math.round((r.y1 - r.y0) * 100)} %`);
+    },
+    [currentRecipe, updateCurrentRecipe],
+  );
+
+  /** A line drawn along a horizon or edge levels it. */
+  const handleViewerStraighten = useCallback(
+    (tilt: number) => {
+      const def = getParam('shape.rotation.angle');
+      const next = withParam(currentRecipe, def, currentRecipe.rotation_deg + STRAIGHTEN_SIGN * tilt);
+      updateCurrentRecipe(next, true);
+      announceValue('Angle', formatParam(def, next.rotation_deg));
+    },
+    [currentRecipe, updateCurrentRecipe],
+  );
+
+  // Hardware sends bursts faster than React re-renders: accumulate on a ref, show as a draft, commit once settled.
+  const surfaceDraftRef = useRef<{ itemId: string; recipe: EditRecipe } | null>(null);
+  const surfaceCommitTimer = useRef<number | undefined>(undefined);
+  const updateRecipeRef = useRef(updateCurrentRecipe);
+  updateRecipeRef.current = updateCurrentRecipe;
+  const currentItemIdRef = useRef<string | undefined>(undefined);
+  currentItemIdRef.current = currentItem?.id;
 
   const handleSurfaceEvent = useCallback(
     (e: SurfaceEvent) => {
       if (e.kind === 'param-absolute' || e.kind === 'param-relative') {
         if (!currentItem) return;
         const def = getParam(e.id);
-        const next = e.kind === 'param-absolute' ? setParamNormalized(currentRecipe, def, e.t) : nudgeParam(currentRecipe, def, e.steps);
-        updateCurrentRecipe(next, true);
+        const pending = surfaceDraftRef.current;
+        const base = pending && pending.itemId === currentItem.id ? pending.recipe : currentRecipe;
+        const next = e.kind === 'param-absolute' ? setParamNormalized(base, def, e.t) : nudgeParam(base, def, e.steps);
+        surfaceDraftRef.current = { itemId: currentItem.id, recipe: next };
+        updateCurrentRecipe(next, false);
         announceValue(def.label, formatParam(def, next[def.key]));
+        window.clearTimeout(surfaceCommitTimer.current);
+        surfaceCommitTimer.current = window.setTimeout(() => {
+          const settled = surfaceDraftRef.current;
+          surfaceDraftRef.current = null;
+          // Switching photo within the window drops the draft rather than writing it to the wrong photo.
+          if (settled && settled.itemId === currentItemIdRef.current) updateRecipeRef.current(settled.recipe, true);
+        }, 300);
         return;
       }
       const tabIdx = TABS.findIndex((t) => t.id === tab);
@@ -1010,6 +1108,21 @@ const App: React.FC = () => {
     cull: () => setIsReviewOpen(true),
     reset: handleRecipeReset,
     rotate: (dir) => updateCurrentRecipe({ ...currentRecipe, rotate_90_steps: (currentRecipe.rotate_90_steps + (dir > 0 ? 1 : 3)) % 4 }, true),
+    zoomStep: (dir) => viewerRef.current?.zoomStep(dir),
+    fit: () => setZoom('fit'),
+    toggleTools: () => setShowTools((v) => !v),
+    toggleBrowser: () => setShowBrowser((v) => !v),
+    toggleFocusView: () => setFocusView((v) => !v),
+    escape: () => {
+      if (isSurfacesOpen) setIsSurfacesOpen(false);
+      else if (isExportOpen) setIsExportOpen(false);
+      else if (isReviewOpen) setIsReviewOpen(false);
+      else if (isPromptBarOpen) setIsPromptBarOpen(false);
+      else if (isHelpOpen) setIsHelpOpen(false);
+      else if (focusView) setFocusView(false);
+      else return false;
+      return true;
+    },
   });
 
   const handleViewerPick = useCallback(
@@ -1046,7 +1159,6 @@ const App: React.FC = () => {
         (currentItem.fileExtension ?? '').toUpperCase(),
         imageSize ? `${imageSize.w} × ${imageSize.h}` : '',
         `${currentItem.rating ?? 0}★`,
-        engineRenderMs !== null ? `${engineRenderMs} ms` : '',
       ].filter(Boolean)
     : ['No photo'];
   const captureInfo = currentItem && liveHistogram ? [`Shadow clip ${liveHistogram.clipped_shadows}`] : [];
@@ -1118,67 +1230,87 @@ const App: React.FC = () => {
 
   return (
     <div
-      className="pg-shell"
+      className={`pg-shell ${focusView ? 'is-focus' : ''}`}
       style={{ '--pg-panel-w': `${layout.panel}px`, '--pg-browser-w': `${layout.browser}px` } as React.CSSProperties}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <Toolbar
-        cursorTool={cursorTool}
-        onCursorTool={selectCursorTool}
-        canUndo={currentHistory.past.length > 0}
-        canRedo={currentHistory.future.length > 0}
-        hasPhoto={Boolean(currentItem)}
-        showGrid={showGrid}
-        showClipping={showExposureWarning}
-        promptOpen={isPromptBarOpen}
-        onImport={() => handleAddFile('image')}
-        onExport={() => setIsExportOpen(true)}
-        onCull={() => setIsReviewOpen(true)}
-        onUndo={handleRecipeUndo}
-        onRedo={handleRecipeRedo}
-        onReset={handleRecipeReset}
-        onToggleGrid={() => setShowGrid((v) => !v)}
-        onToggleClipping={() => setShowExposureWarning((v) => !v)}
-        onTogglePrompt={() => setIsPromptBarOpen((v) => !v)}
-        onSurfaces={() => setIsSurfacesOpen(true)}
-        onHelp={() => setIsHelpOpen((v) => !v)}
-      />
+      {!focusView && (
+        <Toolbar
+          cursorTool={cursorTool}
+          onCursorTool={selectCursorTool}
+          canUndo={currentHistory.past.length > 0}
+          canRedo={currentHistory.future.length > 0}
+          hasPhoto={Boolean(currentItem)}
+          showGrid={showGrid}
+          showClipping={showExposureWarning}
+          promptOpen={isPromptBarOpen}
+          onImport={() => handleAddFile('image')}
+          onExport={() => setIsExportOpen(true)}
+          onCull={() => setIsReviewOpen(true)}
+          onUndo={handleRecipeUndo}
+          onRedo={handleRecipeRedo}
+          onReset={handleRecipeReset}
+          onToggleGrid={() => setShowGrid((v) => !v)}
+          onToggleClipping={() => setShowExposureWarning((v) => !v)}
+          onTogglePrompt={() => setIsPromptBarOpen((v) => !v)}
+          onSurfaces={() => setIsSurfacesOpen(true)}
+          onHelp={() => setIsHelpOpen((v) => !v)}
+        />
+      )}
       <div className="pg-shell-body">
-        <ToolPanel
-          tab={tab}
-          onTabChange={setTab}
-          recipe={currentRecipe}
-          histogram={liveHistogram}
-          captureInfo={captureInfo}
-          sourceAspect={sourceAspect}
-          currentItem={currentItem ?? null}
-          imageSize={imageSize}
-          itemCount={items.length}
-          selectedCount={selectedIds.length}
-          hasCopied={copiedRecipe !== null}
-          filter={filter}
-          onFilterChange={setFilter}
-          onChangeRecipe={updateCurrentRecipe}
-          onCopy={() => setCopiedRecipe({ ...currentRecipe })}
-          onApplyCopied={handleApplyCopiedAdjustments}
-          onAddImage={() => handleAddFile('image')}
-          onAddFolder={handleAddFolder}
-          onAddVideo={() => handleAddFile('video')}
-          onOpenExport={() => setIsExportOpen(true)}
-          generateTools={generateTools}
-        />
-        <ResizeHandle
-          label="Tool panel width"
-          value={layout.panel}
-          min={280}
-          max={440}
-          defaultValue={320}
-          direction={1}
-          onChange={(panel) => setLayout((l) => ({ ...l, panel }))}
-        />
-        <div className="flex flex-col flex-1 min-w-0 relative">
+        {showTools && !focusView && (
+          <ToolPanel
+            tab={tab}
+            onTabChange={setTab}
+            recipe={currentRecipe}
+            histogram={liveHistogram}
+            captureInfo={captureInfo}
+            sourceAspect={sourceAspect}
+            currentItem={currentItem ?? null}
+            imageSize={imageSize}
+            itemCount={items.length}
+            selectedCount={selectedIds.length}
+            hasCopied={copiedRecipe !== null}
+            filter={filter}
+            onFilterChange={setFilter}
+            onChangeRecipe={updateCurrentRecipe}
+            onCopy={() => setCopiedRecipe({ ...currentRecipe })}
+            onApplyCopied={handleApplyCopiedAdjustments}
+            onAddImage={() => handleAddFile('image')}
+            onAddFolder={handleAddFolder}
+            onAddVideo={() => handleAddFile('video')}
+            onOpenExport={() => setIsExportOpen(true)}
+            generateTools={generateTools}
+          />
+        )}
+        <main className="flex flex-col flex-1 min-w-0 relative" aria-label="Photo">
+          <h1 className="pg-sr-only">PhotoGenix studio</h1>
+          {showTools && !focusView && (
+            <ResizeHandle
+              label="Tool panel width"
+              side="left"
+              value={layout.panel}
+              min={280}
+              max={440}
+              defaultValue={320}
+              direction={1}
+              onChange={(panel) => setLayout((l) => ({ ...l, panel }))}
+            />
+          )}
+          {showBrowser && !focusView && (
+            <ResizeHandle
+              label="Browser width"
+              side="right"
+              value={layout.browser}
+              min={120}
+              max={360}
+              defaultValue={168}
+              direction={-1}
+              onChange={(browser) => setLayout((l) => ({ ...l, browser }))}
+            />
+          )}
           {statusError && (
             <div role="alert" className="pg-viewer-bar is-top text-danger-text">
               <span className="flex-1 truncate">{statusError}</span>
@@ -1203,8 +1335,12 @@ const App: React.FC = () => {
               healMode={healMode}
               healRadius={spotRadius}
               onHeal={handleCoordinateSelect}
+              ref={viewerRef}
               pickMode={cursorTool === 'wb'}
               onPick={handleViewerPick}
+              gesture={viewerGesture}
+              onCrop={handleViewerCrop}
+              onStraighten={handleViewerStraighten}
               busyText={busyText}
               footer={footer}
               empty={sessionReady ? emptyState : <span className="pg-caption text-pg-text-3">Loading</span>}
@@ -1220,27 +1356,20 @@ const App: React.FC = () => {
             onClose={() => setIsPromptBarOpen(false)}
           />
           <HelpCorner isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
-        </div>
-        <ResizeHandle
-          label="Browser width"
-          value={layout.browser}
-          min={120}
-          max={360}
-          defaultValue={168}
-          direction={-1}
-          onChange={(browser) => setLayout((l) => ({ ...l, browser }))}
-        />
-        <Browser
-          items={items}
-          visible={visibleItems}
-          selectedIds={selectedIds}
-          filter={filter}
-          onFilterChange={setFilter}
-          onSelect={handleSelect}
-          onRate={(id, r) => updateItem(id, (p) => setRating(p, r))}
-          onRemove={removeItem}
-          onAdd={() => handleAddFile('image')}
-        />
+        </main>
+        {showBrowser && !focusView && (
+          <Browser
+            items={items}
+            visible={visibleItems}
+            selectedIds={selectedIds}
+            filter={filter}
+            onFilterChange={setFilter}
+            onSelect={handleSelect}
+            onRate={(id, r) => updateItem(id, (p) => setRating(p, r))}
+            onRemove={removeItem}
+            onAdd={() => handleAddFile('image')}
+          />
+        )}
       </div>
 
       {isDragOver && (

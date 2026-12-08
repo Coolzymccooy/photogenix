@@ -9,10 +9,11 @@ interface ResizeHandleProps {
   defaultValue: number;
   /** +1 when dragging right grows the panel (left panel), -1 when it shrinks it (right panel). */
   direction: 1 | -1;
+  side: 'left' | 'right';
   onChange: (px: number) => void;
 }
 
-export const ResizeHandle: React.FC<ResizeHandleProps> = ({ label, value, min, max, defaultValue, direction, onChange }) => {
+export const ResizeHandle: React.FC<ResizeHandleProps> = ({ label, value, min, max, defaultValue, direction, side, onChange }) => {
   const start = useRef<{ x: number; w: number } | null>(null);
   const clamp = (v: number) => Math.round(Math.min(max, Math.max(min, v)));
   return (
@@ -24,7 +25,7 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = ({ label, value, min, m
       aria-valuemax={max}
       aria-valuenow={value}
       tabIndex={0}
-      className="pg-resize-handle"
+      className={`pg-resize-handle is-${side}`}
       title={`${label} (double-click to reset)`}
       onPointerDown={(e) => {
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);

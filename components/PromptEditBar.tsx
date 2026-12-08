@@ -59,6 +59,7 @@ export const PromptEditBar: React.FC<PromptEditBarProps> = ({
         <Sparkles size={14} className="text-accent-line shrink-0" />
         <input
           type="text"
+          autoFocus
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
@@ -118,13 +119,13 @@ export const PromptEditBar: React.FC<PromptEditBarProps> = ({
         </div>
       ) : (
         <div className="text-xs text-pg-text-3">
-          No slider changes detected — try terms like warmer, cooler, brighter, lift shadows, contrast, vibrance, dehaze, B&W, vignette, or grain.
+          No changes found
         </div>
       )}
 
       <div className="flex items-center justify-between">
         <span className="text-[11px] text-pg-text-3">
-          {selectedCount} real slider changes · local Rust engine · 0 credits
+          {selectedCount} changes
         </span>
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={onClose}>

@@ -2,13 +2,26 @@
  * Viewer (spec §7): header with compare mode, live R G B L readout and zoom; stage with fit/100 % zoom, pan,
  * split or side-by-side before/after, grid, exposure warning and heal targeting; footer with capture info.
  */
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { IconButton, Segmented, ValueOverlay } from './controls';
 import { clippingMask, loadPixels, readPixel, type PixelSource } from './pixels';
 
 export type CompareMode = 'after' | 'split' | 'side';
 export type ZoomLevel = 'fit' | number;
+/** On-image gesture for the active cursor tool. */
+export type ViewerGesture = 'none' | 'zoom' | 'crop' | 'straighten';
+
+export interface ViewerHandle {
+  zoomStep: (dir: 1 | -1) => void;
+}
+
+export interface CropRect {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
 type Surround = 'dark' | 'mid' | 'light';
 
 const SURROUND_BG: Record<Surround, string> = {
@@ -32,6 +45,11 @@ interface ViewerProps {
   onHeal: (xPct: number, yPct: number) => void;
   pickMode: boolean;
   onPick: (fx: number, fy: number) => void;
+  gesture: ViewerGesture;
+  /** Crop box in 0..1 fractions of the displayed (already cropped) image. */
+  onCrop: (rect: CropRect) => void;
+  /** Angle in degrees of a line the user drew, clockwise from horizontal or vertical (whichever is nearer). */
+  onStraighten: (lineAngleDeg: number) => void;
   busyText: string | null;
   footer: readonly string[];
   empty: React.ReactNode;
@@ -56,7 +74,15 @@ function useElementSize(ref: React.RefObject<HTMLElement>): Size {
   return size;
 }
 
-export const Viewer: React.FC<ViewerProps> = (p) => {
+/** Angle of a drawn line relative to the nearest horizontal or vertical, in degrees (clockwise positive). */
+export function lineTilt(dx: number, dy: number): number {
+  const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const toH = ((deg + 90) % 180 + 180) % 180 - 90;
+  const toV = ((deg % 180) + 180) % 180 - 90;
+  return Math.abs(toH) <= 45 ? toH : toV;
+}
+
+export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, ref) {
   const stageRef = useRef<HTMLDivElement>(null);
   const stage = useElementSize(stageRef);
   const [natural, setNatural] = useState<Size | null>(null);
@@ -67,7 +93,8 @@ export const Viewer: React.FC<ViewerProps> = (p) => {
   const [clipUrl, setClipUrl] = useState<string | null>(null);
   const [surround, setSurround] = useState<Surround>('dark');
   const pixelsRef = useRef<PixelSource | null>(null);
-  const drag = useRef<{ kind: 'pan' | 'split'; x: number; y: number; px: number; py: number } | null>(null);
+  const drag = useRef<{ kind: 'pan' | 'split' | 'crop' | 'straighten'; x: number; y: number; px: number; py: number; fx: number; fy: number } | null>(null);
+  const [gestureShape, setGestureShape] = useState<{ kind: 'crop' | 'straighten'; x0: number; y0: number; x1: number; y1: number } | null>(null);
 
   const { afterUrl, showClipping } = p;
   useEffect(() => {
@@ -112,8 +139,17 @@ export const Viewer: React.FC<ViewerProps> = (p) => {
     [natural, dispW, dispH, left, top, sideBySide, boxW],
   );
 
+  const stageXY = (e: React.PointerEvent) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    return { x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0) };
+  };
+
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current;
+    if (d && (d.kind === 'crop' || d.kind === 'straighten')) {
+      const pt = stageXY(e);
+      setGestureShape((g) => (g ? { ...g, x1: pt.x, y1: pt.y } : g));
+    }
     if (d?.kind === 'pan') setPan({ x: d.px + e.clientX - d.x, y: d.py + e.clientY - d.y });
     if (d?.kind === 'split') {
       const pt = toImage(e.clientX, e.clientY);
@@ -135,20 +171,66 @@ export const Viewer: React.FC<ViewerProps> = (p) => {
       if (pt) p.onPick(pt.fx, pt.fy);
       return;
     }
+    if (p.gesture === 'zoom') {
+      if (pt) zoomAt(e.altKey ? -1 : 1, pt.fx, pt.fy);
+      return;
+    }
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if ((p.gesture === 'crop' || p.gesture === 'straighten') && pt) {
+      const at = stageXY(e);
+      drag.current = { kind: p.gesture, x: e.clientX, y: e.clientY, px: 0, py: 0, fx: pt.fx, fy: pt.fy };
+      setGestureShape({ kind: p.gesture, x0: at.x, y0: at.y, x1: at.x, y1: at.y });
+      return;
+    }
     const zoomed = p.zoom !== 'fit' && (dispW > boxW || dispH > stage.h);
     if (p.compare === 'split' && !p.panEnabled && pt) {
-      drag.current = { kind: 'split', x: e.clientX, y: e.clientY, px: 0, py: 0 };
+      drag.current = { kind: 'split', x: e.clientX, y: e.clientY, px: 0, py: 0, fx: 0, fy: 0 };
       setSplit(pt.fx * 100);
     } else if (zoomed || p.panEnabled) {
-      drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+      drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, px: pan.x, py: pan.y, fx: 0, fy: 0 };
     }
   };
 
-  const stepZoom = (dir: 1 | -1) => {
-    const cur = scale;
-    const next = dir > 0 ? ZOOM_STEPS.find((z) => z > cur + 1e-3) : [...ZOOM_STEPS].reverse().find((z) => z < cur - 1e-3);
-    p.onZoomChange(next ?? (dir > 0 ? ZOOM_STEPS[ZOOM_STEPS.length - 1] : ZOOM_STEPS[0]));
+  const nextScale = (dir: 1 | -1): number => {
+    const next = dir > 0 ? ZOOM_STEPS.find((z) => z > scale + 1e-3) : [...ZOOM_STEPS].reverse().find((z) => z < scale - 1e-3);
+    return next ?? (dir > 0 ? ZOOM_STEPS[ZOOM_STEPS.length - 1] : ZOOM_STEPS[0]);
+  };
+
+  const stepZoom = (dir: 1 | -1) => p.onZoomChange(nextScale(dir));
+
+  /** Zooms one step and centres the clicked image point. */
+  const zoomAt = (dir: 1 | -1, fx: number, fy: number) => {
+    if (!natural) return;
+    const s2 = nextScale(dir);
+    p.onZoomChange(s2);
+    window.requestAnimationFrame(() => setPan({ x: natural.w * s2 * (0.5 - fx), y: natural.h * s2 * (0.5 - fy) }));
+  };
+
+  useImperativeHandle(ref, () => ({ zoomStep: stepZoom }));
+
+  const finishGesture = (e: React.PointerEvent) => {
+    const d = drag.current;
+    drag.current = null;
+    setGestureShape(null);
+    if (!d || (d.kind !== 'crop' && d.kind !== 'straighten')) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (Math.hypot(dx, dy) < 6) return;
+    if (d.kind === 'straighten') {
+      p.onStraighten(lineTilt(dx, dy));
+      return;
+    }
+    const end = toImageClamped(e.clientX, e.clientY);
+    if (!end) return;
+    p.onCrop({ x0: Math.min(d.fx, end.fx), y0: Math.min(d.fy, end.fy), x1: Math.max(d.fx, end.fx), y1: Math.max(d.fy, end.fy) });
+  };
+
+  const toImageClamped = (clientX: number, clientY: number) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect || dispW === 0) return null;
+    const fx = (clientX - rect.left - left) / dispW;
+    const fy = (clientY - rect.top - top) / dispH;
+    return { fx: Math.min(1, Math.max(0, fx)), fy: Math.min(1, Math.max(0, fy)) };
   };
 
   const onWheel = (e: React.WheelEvent) => {
@@ -210,10 +292,10 @@ export const Viewer: React.FC<ViewerProps> = (p) => {
       <div
         ref={stageRef}
         className="pg-viewer-stage"
-        style={{ background: SURROUND_BG[surround], cursor: p.healMode ? 'none' : p.pickMode ? 'copy' : p.panEnabled || p.zoom !== 'fit' ? 'grab' : p.compare === 'split' ? 'col-resize' : 'crosshair' }}
+        style={{ background: SURROUND_BG[surround], cursor: p.healMode ? 'none' : p.pickMode ? 'copy' : p.gesture === 'zoom' ? 'zoom-in' : p.gesture !== 'none' ? 'crosshair' : p.panEnabled || p.zoom !== 'fit' ? 'grab' : p.compare === 'split' ? 'col-resize' : 'crosshair' }}
         onPointerMove={onMove}
         onPointerDown={onDown}
-        onPointerUp={() => (drag.current = null)}
+        onPointerUp={finishGesture}
         onPointerLeave={() => {
           setReadout(null);
           setCursor(null);
@@ -253,6 +335,24 @@ export const Viewer: React.FC<ViewerProps> = (p) => {
             )}
           </>
         )}
+        {gestureShape?.kind === 'crop' && (
+          <span
+            className="absolute border border-pg-text pointer-events-none"
+            style={{
+              left: Math.min(gestureShape.x0, gestureShape.x1),
+              top: Math.min(gestureShape.y0, gestureShape.y1),
+              width: Math.abs(gestureShape.x1 - gestureShape.x0),
+              height: Math.abs(gestureShape.y1 - gestureShape.y0),
+              boxShadow: '0 0 0 9999px var(--pg-scrim)',
+            }}
+            aria-hidden="true"
+          />
+        )}
+        {gestureShape?.kind === 'straighten' && (
+          <svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+            <line x1={gestureShape.x0} y1={gestureShape.y0} x2={gestureShape.x1} y2={gestureShape.y1} stroke="var(--pg-accent-line)" strokeWidth={2} />
+          </svg>
+        )}
         {cursor && (
           <span
             className="fixed pointer-events-none rounded-full border border-accent-line"
@@ -277,4 +377,4 @@ export const Viewer: React.FC<ViewerProps> = (p) => {
       </div>
     </section>
   );
-};
+});

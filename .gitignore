@@ -111,3 +111,10 @@ engine/pkg/
 public/wasm/
 
 
+
+# Playwright exploratory output (screenshots, traces, logs)
+design/screens/shell-v2/e2e/*.png
+design/screens/shell-v2/e2e/*.jsonl
+design/screens/shell-v2/e2e/test-results/
+test-results/
+playwright-report/

@@ -54,6 +54,8 @@ export interface ProjectItem {
   fileExtension?: string;
   /** Original file name, shown in the browser and metadata. */
   fileName?: string;
+  /** Import time, keeps browser order stable across reloads. */
+  importedAt?: number;
   /** 0–5 stars. */
   rating?: number;
   colorTag?: 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'pink' | 'purple';

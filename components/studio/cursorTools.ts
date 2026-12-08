@@ -31,7 +31,7 @@ export const CURSOR_TOOLS: readonly CursorToolDef[] = Object.freeze([
   { id: 'zoom', label: 'Zoom', key: 'z' },
   { id: 'crop', label: 'Crop', key: 'c', tab: 'shape' },
   { id: 'straighten', label: 'Straighten', key: 'r', tab: 'shape' },
-  { id: 'keystone', label: 'Keystone', key: 'k', tab: 'shape' },
+  { id: 'keystone', label: 'Keystone guides', key: 'k', tab: 'shape', release: 4 },
   { id: 'brush', label: 'Brush mask', key: 'b', tab: 'adjust', release: 4 },
   { id: 'eraser', label: 'Erase mask', key: 'e', tab: 'adjust', release: 4 },
   { id: 'linear', label: 'Linear gradient', key: 'l', tab: 'adjust', release: 4 },

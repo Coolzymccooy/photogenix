@@ -190,7 +190,7 @@ for (const size of SIZES) {
       fs.mkdirSync(SHOTS, { recursive: true });
       for (const tab of TAB_NAMES) {
         await openTab(page, tab);
-        await page.screenshot({ path: path.join(SHOTS, `${size.w}-${tab.toLowerCase()}.png`) });
+        await page.screenshot({ path: path.join(SHOTS, `${size.w}-${tab.toLowerCase()}.jpg`), type: 'jpeg', quality: 82 });
       }
       report('screens', `${TAB_NAMES.length} saved to design/screens/shell-v2`);
     });

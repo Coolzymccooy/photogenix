@@ -3,7 +3,7 @@ import React from 'react';
 import { X } from 'lucide-react';
 import type { ControlSurfacesState } from '../../hooks/useControlSurfaces';
 import { PARAMS } from '../../services/controls/paramRegistry';
-import { COMMANDS, type ControlBinding } from '../../services/controls/surfaceMapping';
+import { COMMANDS, type CommandId, type ControlBinding } from '../../services/controls/surfaceMapping';
 import { TOOLS } from './toolCatalog';
 import { IconButton, Segmented } from './controls';
 
@@ -49,7 +49,7 @@ export const SurfacesDialog: React.FC<Props> = ({ surfaces: s, onClose }) => {
           <button
             type="button"
             className={`pg-chip-btn ${learning ? 'is-active' : ''}`}
-            onClick={() => s.setLearn(learning ? null : kind === 'param' ? { kind, id } : { kind: 'command', id: id as never })}
+            onClick={() => s.setLearn(learning ? null : kind === 'param' ? { kind: 'param', id } : { kind: 'command', id: id as CommandId })}
             title="Then move a control on the device"
           >
             {learning ? 'Move a control' : 'Learn'}
@@ -102,7 +102,9 @@ export const SurfacesDialog: React.FC<Props> = ({ surfaces: s, onClose }) => {
                 <th>Parameter</th>
                 <th>Control</th>
                 <th>Mode</th>
-                <th />
+                <th>
+                  <span className="pg-sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>

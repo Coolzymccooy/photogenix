@@ -9,7 +9,7 @@ export const TOOL_CATEGORIES: readonly { id: ToolCategory; label: string }[] = [
   { id: 'essentials', label: 'Core' },
   { id: 'modify', label: 'Modify' },
   { id: 'presets', label: 'Styles' },
-  { id: 'creative', label: 'Creative' },
+  { id: 'creative', label: 'Restyle' },
   { id: 'combine', label: 'Studio' },
 ];
 
@@ -36,7 +36,7 @@ export const STUDIO_TOOLS: Record<ToolCategory, ToolConfig[]> = {
     },
     {
       id: 'aspect-ratio',
-      label: 'Format extend',
+      label: 'Expand canvas',
       icon: 'maximize',
       promptPrefix:
         'Re-crop and intelligently extend this image to the specified aspect ratio. Fill any gaps with context-aware textures that match the scene. Do not alter, crop into, or distort any people or faces in the image. IMAGE ONLY.',

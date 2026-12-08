@@ -16,6 +16,7 @@
 /* ---- shell ---- */
 .pg-shell { display: grid; grid-template-rows: var(--pg-toolbar-h) 1fr; height: 100vh; overflow: hidden; background: var(--pg-ground); color: var(--pg-text); font-size: var(--pg-fs-sm); line-height: 16px; }
 .pg-shell-body { display: flex; min-height: 0; }
+.pg-shell.is-focus { grid-template-rows: 1fr; }
 .pg-toolbar { display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--pg-hairline); background: var(--pg-pane); }
 .pg-toolbar-group { display: flex; align-items: center; gap: 2px; }
 .pg-toolbar-sep { width: 1px; height: 24px; background: var(--pg-hairline); margin: 0 6px; }
@@ -33,7 +34,10 @@
 .pg-icon-btn.is-active { background: var(--pg-accent-tint); color: var(--pg-accent-line); }
 
 /* ---- resize handles ---- */
-.pg-resize-handle { width: 6px; margin: 0 -3px; cursor: col-resize; position: relative; z-index: 20; flex-shrink: 0; }
+.pg-resize-handle { position: absolute; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 30; }
+.pg-resize-handle.is-left { left: -3px; }
+.pg-resize-handle.is-right { right: -3px; }
+.pg-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .pg-resize-handle:hover, .pg-resize-handle:focus-visible { background: var(--pg-accent-line); outline: none; }
 
 /* ---- tool panel ---- */
@@ -70,7 +74,7 @@
 .pg-slider-track input[type='range']::-moz-range-thumb { width: 10px; height: 10px; border-radius: 2px; background: var(--pg-text); border: 1px solid var(--pg-ground); }
 .pg-slider-track input[type='range']:focus-visible { outline: none; }
 .pg-slider-track input[type='range']:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--pg-accent-line); outline-offset: 1px; }
-.pg-slider-value { width: 44px; height: 20px; padding: 0 4px; text-align: right; font-family: var(--font-mono); font-size: var(--pg-fs-xs); font-variant-numeric: tabular-nums; color: var(--pg-text-3); background: var(--pg-sunken); border: 1px solid transparent; border-radius: 2px; }
+.pg-slider-value { width: 44px; height: 24px; padding: 0 4px; text-align: right; font-family: var(--font-mono); font-size: var(--pg-fs-xs); font-variant-numeric: tabular-nums; color: var(--pg-text-3); background: var(--pg-sunken); border: 1px solid transparent; border-radius: 2px; }
 .pg-slider-value.is-modified { color: var(--pg-text); }
 .pg-slider-value:focus { border-color: var(--pg-accent-line); color: var(--pg-text); outline: none; }
 
