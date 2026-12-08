@@ -1,3 +1,4 @@
+mod hot_folder;
 mod midi;
 
 use photogenix_engine::{
@@ -577,6 +578,7 @@ pub fn run() {
         .manage(BackendState::default())
         .manage(PreviewCacheState::default())
         .manage(midi::MidiState::default())
+        .manage(hot_folder::HotFolderState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
@@ -628,7 +630,10 @@ pub fn run() {
             save_recipe_to_disk,
             load_recipe_from_disk,
             midi::midi_connect,
-            midi::midi_send
+            midi::midi_send,
+            hot_folder::hot_folder_start,
+            hot_folder::hot_folder_stop,
+            hot_folder::hot_folder_read
         ])
         .build(tauri::generate_context!())
         .expect("error while building PhotoGenix Tauri application");
