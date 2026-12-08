@@ -28,7 +28,7 @@ import { LibraryContext, useLibraryState } from './hooks/useLibrary';
 import { applyPortable, toPortable, DEFAULT_PROJECT_ID } from './services/catalog/catalog';
 import { readImportMetadata, readSidecars, baseKey, isSidecar, pairKey } from './services/catalog/importMetadata';
 import { routeHotFolderFiles } from './services/catalog/hotFolderPairing';
-import { analyseImageUrl } from './services/catalog/imageAnalysis';
+import { analysePhoto } from './services/review/analysePhoto';
 import { buildXmpSidecar, sidecarNameFor } from './services/catalog/xmp';
 import { captureLine } from './services/catalog/exif';
 import { indexByFileName, matchPhoto, readLightroomCatalog } from './services/catalog/lrcat';
@@ -973,19 +973,20 @@ const App: React.FC = () => {
 
   /* ---------------- Release 3: analysis, Lightroom import, hot folder, XMP export ---------------- */
 
-  // Similarity hash and sharpness for every photo, one at a time in the background.
+  // Similarity hash, sharpness, exposure and faces for every photo, one at a time in the background (Release 4 adds
+  // `review`, so photos measured by Release 3 are measured again once).
   const analysingRef = useRef(false);
   const analysisFailedRef = useRef(new Set<string>());
   const pendingAnalysis = useMemo(
-    () => items.filter((i) => i.mediaType === 'image' && !i.dhash && i.originalUrl && !analysisFailedRef.current.has(i.id)),
+    () => items.filter((i) => i.mediaType === 'image' && (!i.dhash || !i.review) && i.originalUrl && !analysisFailedRef.current.has(i.id)),
     [items],
   );
   useEffect(() => {
     const next = pendingAnalysis[0];
     if (!next || analysingRef.current) return;
     analysingRef.current = true;
-    analyseImageUrl(next.processedUrl || next.originalUrl)
-      .then((a) => setItems((prev) => prev.map((p) => (p.id === next.id ? { ...p, dhash: a.dhash, sharpness: a.sharpness } : p))))
+    analysePhoto(next.processedUrl || next.originalUrl)
+      .then((a) => setItems((prev) => prev.map((p) => (p.id === next.id ? { ...p, dhash: a.dhash, sharpness: a.sharpness, review: a.review } : p))))
       .catch((err) => {
         console.warn('[photogenix-analysis] skipped', next.fileName, err);
         analysisFailedRef.current.add(next.id);
@@ -1582,6 +1583,10 @@ const App: React.FC = () => {
           onRate={(id, r) => updateItem(id, (p) => (r === 0 ? { ...p, rating: 0 } : setRating(p, r)))}
           onPick={(id, pk) => updateItem(id, (p) => setPick(p, pk))}
           onTag={(id, t) => updateItem(id, (p) => setColorTag(p, t))}
+          onPickBest={(ids) => {
+            const best = new Set(ids);
+            setItems((prev) => prev.map((it) => (best.has(it.id) && it.pick !== 'pick' ? setPick(it, 'pick') : it)));
+          }}
           onClose={() => setIsCullOpen(false)}
         />
       )}

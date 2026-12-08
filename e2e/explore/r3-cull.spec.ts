@@ -32,10 +32,10 @@ test('r3 cull view: groups, badges, keys, focus, close', async ({ page }, info) 
   console.log('OBS counts', await dlg.getByLabel('Cull counts').innerText());
   console.log('OBS groups', JSON.stringify(await groups(page)));
   const g = await groups(page);
-  const flat = g.map((x) => x.map((s) => s.replace(', sharpest', '')).sort().join('+'));
+  const flat = g.map((x) => x.map((s) => s.split(', ')[0]).sort().join('+'));
   expect.soft(flat).toContain('a-ceremony+d-ceremony-dup');
   expect.soft(flat).toContain('b-bride+e-bride-dup');
-  console.log('OBS sharpest badges', await dlg.locator('.pg-cull-badge').count(), 'in groups', await dlg.locator('.pg-cull-group').evaluateAll((gs) => gs.map((x) => x.querySelectorAll('.pg-cull-badge').length)));
+  console.log('OBS best badges', await dlg.locator('.pg-cull-badge').count(), 'in groups', await dlg.locator('.pg-cull-group').evaluateAll((gs) => gs.map((x) => x.querySelectorAll('.pg-cull-badge').length)));
   await page.screenshot({ path: r3shot('cull-open') });
 
   // Make the first cell current
@@ -61,7 +61,7 @@ test('r3 cull view: groups, badges, keys, focus, close', async ({ page }, info) 
 
   // Rating / pick / colour on current
   await dlg.locator('.pg-cull-cell').first().click();
-  const first = ((await current(page)) ?? '').replace(', sharpest', '');
+  const first = ((await current(page)) ?? '').split(', ')[0];
   await page.keyboard.press('4');
   await page.keyboard.press('p');
   await page.keyboard.press('6');
@@ -91,7 +91,7 @@ test('r3 cull view: groups, badges, keys, focus, close', async ({ page }, info) 
   await page.keyboard.press('f');
   await page.waitForTimeout(500);
   console.log('OBS focus after F', await loupe.getAttribute('data-focus'), 'button pressed', await dlg.getByRole('button', { name: /Focus zoom/ }).getAttribute('aria-pressed'));
-  expect.soft(await loupe.getAttribute('data-focus')).toBe('on');
+  expect.soft(await loupe.getAttribute('data-focus')).toMatch(/^(face|sharpest)$/);
   await page.screenshot({ path: r3shot('cull-focus') });
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(600);

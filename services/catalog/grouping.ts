@@ -4,6 +4,7 @@
  */
 import type { ProjectItem } from '../../types';
 import { hamming } from './imageAnalysis';
+import { bestOfGroup } from '../review/review';
 
 export interface SimilarityOptions {
   /** Max differing hash bits to count as the same scene (0–64). */
@@ -18,7 +19,7 @@ export const DEFAULT_SIMILARITY: SimilarityOptions = Object.freeze({ maxDistance
 export interface SimilarityGroup {
   readonly id: string;
   readonly itemIds: readonly string[];
-  /** The sharpest photo in the group (first if none were analysed). */
+  /** The best photo in the group: sharpest face (or frame), fewest issues, never a reject (first if none were analysed). */
   readonly bestId: string;
 }
 
@@ -37,7 +38,7 @@ function isSimilar(a: ProjectItem, b: ProjectItem, o: SimilarityOptions): boolea
 }
 
 function bestOf(items: readonly ProjectItem[]): string {
-  return items.reduce((best, it) => ((it.sharpness ?? -1) > (best.sharpness ?? -1) ? it : best), items[0]).id;
+  return (bestOfGroup(items) ?? items[0]).id;
 }
 
 /**

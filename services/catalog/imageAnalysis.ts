@@ -77,6 +77,43 @@ export function laplacianVariance(gray: ArrayLike<number>, w: number, h: number)
   return sumSq / n - mean * mean;
 }
 
+/**
+ * Focus measure that ignores brightness and contrast: Laplacian variance divided by the intensity variance, so a
+ * brightened, darkened or flat-lit copy of a photo scores the same as the original and only blur lowers it.
+ * The floor stops near-flat regions (sky, a blank wall) from dividing by almost nothing.
+ */
+export function normalisedSharpness(gray: ArrayLike<number>, w: number, h: number): number {
+  if (w < 3 || h < 3) return 0;
+  let sum = 0;
+  let sumSq = 0;
+  for (let i = 0; i < w * h; i += 1) {
+    sum += gray[i];
+    sumSq += gray[i] * gray[i];
+  }
+  const n = w * h;
+  const variance = sumSq / n - (sum / n) ** 2;
+  return (laplacianVariance(gray, w, h) / Math.max(variance, 100)) * 100;
+}
+
+/**
+ * Sharpness of the best-focused region (normalised measure on a cols × rows grid): a photo with its subject in focus
+ * scores high even when most of the frame is deliberately soft, and a missed focus scores low everywhere.
+ */
+export function sharpestRegion(gray: ArrayLike<number>, w: number, h: number, cols = 6, rows = 4): number {
+  const cw = Math.floor(w / cols);
+  const ch = Math.floor(h / rows);
+  if (cw < 3 || ch < 3) return normalisedSharpness(gray, w, h);
+  let best = 0;
+  const tile = new Float32Array(cw * ch);
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      for (let y = 0; y < ch; y += 1) for (let x = 0; x < cw; x += 1) tile[y * cw + x] = gray[(r * ch + y) * w + c * cw + x];
+      best = Math.max(best, normalisedSharpness(tile, cw, ch));
+    }
+  }
+  return best;
+}
+
 /** Grid of sharpness scores (cols × rows) used by the focus loupe to find the sharpest region. */
 export function sharpnessGrid(gray: ArrayLike<number>, w: number, h: number, cols: number, rows: number): Float32Array {
   const out = new Float32Array(cols * rows);

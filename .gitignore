@@ -118,3 +118,6 @@ design/screens/shell-v2/e2e/*.jsonl
 design/screens/shell-v2/e2e/test-results/
 test-results/
 playwright-report/
+
+# MediaPipe WASM copied from node_modules by scripts/stage-mediapipe.cjs
+public/models/mediapipe/wasm/

@@ -71,6 +71,8 @@ export interface ProjectItem {
   dhash?: string;
   /** Relative sharpness (variance of the Laplacian on a 256 px thumbnail). */
   sharpness?: number;
+  /** Release 4 assisted review: exposure, faces and face focus (services/review/review.ts). */
+  review?: import('./services/review/review').ReviewData;
   /** Set when moved to the trash; restore clears it. */
   trashedAt?: number;
   // Added saved property to fix type error in components/SavedGallery.tsx

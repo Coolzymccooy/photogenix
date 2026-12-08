@@ -1,14 +1,16 @@
 /**
- * Cull view (capability map §4.3, Release 3): photos in similarity groups, the sharpest of each group marked, a loupe
- * with focus zoom, and fast keyboard rating. Opens full screen over the studio; Esc returns.
+ * Cull view (capability map §4.3, Releases 3–4): photos in similarity groups, the best of each group marked, assisted
+ * review issues (blur, soft face, exposure) on every photo, a loupe whose focus zoom goes to the eyes, and fast
+ * keyboard rating. Opens full screen over the studio; Esc returns.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Focus, X } from 'lucide-react';
+import { AlertTriangle, Check, Focus, X } from 'lucide-react';
 import type { ProjectItem } from '../../types';
 import { groupSimilar } from '../../services/catalog/grouping';
 import { COLOR_TAGS, type ColorTag, type PickState } from '../../services/library';
 import { IconButton, Segmented } from '../studio/controls';
 import { FocusLoupe } from './FocusLoupe';
+import { ISSUE_LABELS, groupContext, reviewIssues, type ReviewIssue } from '../../services/review/review';
 
 interface CullViewProps {
   items: readonly ProjectItem[];
@@ -18,21 +20,44 @@ interface CullViewProps {
   onRate: (id: string, rating: number) => void;
   onPick: (id: string, pick: PickState | null) => void;
   onTag: (id: string, tag: ColorTag) => void;
+  /** Flags the best photo of every group of two or more as a pick. */
+  onPickBest: (ids: readonly string[]) => void;
   onClose: () => void;
 }
 
 type Mode = 'groups' | 'all';
+type Show = 'all' | 'issues';
 
 const thumb = (i: ProjectItem) => i.processedUrl || i.originalUrl;
 
 export const CullView: React.FC<CullViewProps> = (p) => {
   const [mode, setMode] = useState<Mode>('groups');
   const [focus, setFocus] = useState(false);
-  const groups = useMemo(
+  const [show, setShow] = useState<Show>('all');
+  const byId = useMemo(() => new Map(p.items.map((i) => [i.id, i])), [p.items]);
+  const allGroups = useMemo(
     () => (mode === 'groups' ? groupSimilar(p.items) : p.items.map((i) => ({ id: i.id, itemIds: [i.id], bestId: i.id }))),
     [p.items, mode],
   );
-  const byId = useMemo(() => new Map(p.items.map((i) => [i.id, i])), [p.items]);
+  // Issues are judged against the photo's own group, so one soft frame in a sharp burst is caught.
+  const issues = useMemo(() => {
+    const out = new Map<string, readonly ReviewIssue[]>();
+    for (const g of allGroups) {
+      const members = g.itemIds.map((id) => byId.get(id)).filter((i): i is ProjectItem => Boolean(i));
+      const ctx = groupContext(members);
+      for (const it of members) out.set(it.id, reviewIssues(it, ctx));
+    }
+    return out;
+  }, [allGroups, byId]);
+  const issueCount = useMemo(() => [...issues.values()].filter((v) => v.length > 0).length, [issues]);
+  const groups = useMemo(
+    () =>
+      show === 'all'
+        ? allGroups
+        : allGroups.map((g) => ({ ...g, itemIds: g.itemIds.filter((id) => (issues.get(id) ?? []).length > 0) })).filter((g) => g.itemIds.length > 0),
+    [allGroups, issues, show],
+  );
+  const bestIds = useMemo(() => allGroups.filter((g) => g.itemIds.length > 1).map((g) => g.bestId), [allGroups]);
   const order = useMemo(() => groups.flatMap((g) => g.itemIds), [groups]);
   const current = (p.selectedId && byId.get(p.selectedId)) || byId.get(order[0]);
   const groupIndex = groups.findIndex((g) => current && g.itemIds.includes(current.id));
@@ -87,11 +112,29 @@ export const CullView: React.FC<CullViewProps> = (p) => {
           ]}
           onChange={setMode}
         />
+        <Segmented<Show>
+          label="Show"
+          value={show}
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'issues', label: `Issues ${issueCount}` },
+          ]}
+          onChange={setShow}
+        />
         <span className="pg-caption text-pg-text-2 tabular-nums" aria-label="Cull counts">
           {groups.length} groups · {p.items.length} photos · {picks} picks · {rejects} rejects
         </span>
-        {p.pending > 0 && <span className="pg-caption text-pg-text-3" title="Similarity and sharpness are still being measured">Analysing {p.pending}</span>}
+        {p.pending > 0 && <span className="pg-caption text-pg-text-3" title="Similarity, focus, faces and exposure are still being measured">Analysing {p.pending}</span>}
         <span className="flex-1" />
+        <button
+          type="button"
+          className="pg-chip-btn"
+          disabled={bestIds.length === 0}
+          onClick={() => p.onPickBest(bestIds)}
+          title="Flag the best photo of each group as a pick: sharpest eyes, fewest issues"
+        >
+          Pick best {bestIds.length}
+        </button>
         <IconButton label="Focus zoom" shortcut="F" active={focus} onClick={() => setFocus((v) => !v)}>
           <Focus size={15} />
         </IconButton>
@@ -108,7 +151,8 @@ export const CullView: React.FC<CullViewProps> = (p) => {
                 const it = byId.get(id);
                 if (!it) return null;
                 const selected = it.id === current?.id;
-                const best = g.itemIds.length > 1 && g.bestId === id;
+                const best = allGroups.some((ag) => ag.id === g.id && ag.itemIds.length > 1) && g.bestId === id;
+                const its = issues.get(id) ?? [];
                 return (
                   <button
                     key={id}
@@ -116,11 +160,18 @@ export const CullView: React.FC<CullViewProps> = (p) => {
                     type="button"
                     className={`pg-cull-cell ${selected ? 'is-selected' : ''} ${it.pick === 'reject' ? 'is-rejected' : ''}`}
                     aria-pressed={selected}
-                    aria-label={`${it.fileName ?? 'Photo'}${best ? ', sharpest' : ''}`}
+                    aria-label={`${it.fileName ?? 'Photo'}${best ? ', best in group' : ''}${its.length ? `, ${its.map((x) => ISSUE_LABELS[x].toLowerCase()).join(', ')}` : ''}`}
                     onClick={() => p.onSelect(id)}
                   >
                     {thumb(it) ? <img src={thumb(it)} alt="" draggable={false} /> : <span className="pg-caption">Decoding</span>}
-                    {best && <span className="pg-cull-badge" title="Sharpest in group">Sharpest</span>}
+                    {best && <span className="pg-cull-badge" title="Best in group: sharpest eyes, fewest issues">Best</span>}
+                    {its.length > 0 && (
+                      <span className="pg-cull-issues" title={its.map((x) => ISSUE_LABELS[x]).join(', ')}>
+                        <span className="pg-cull-issue">
+                          <AlertTriangle size={11} aria-hidden="true" />
+                        </span>
+                      </span>
+                    )}
                     <span className="pg-cull-meta">
                       <span>{'★'.repeat(it.rating ?? 0)}</span>
                       {it.pick === 'pick' && <Check size={12} aria-label="Pick" />}
@@ -134,13 +185,23 @@ export const CullView: React.FC<CullViewProps> = (p) => {
           ))}
         </ol>
         <section className="pg-cull-loupe" aria-label="Loupe">
-          {current && thumb(current) ? <FocusLoupe url={thumb(current)} focus={focus} /> : <span className="pg-caption text-pg-text-3">No photo</span>}
+          {current && thumb(current) ? <FocusLoupe url={thumb(current)} focus={focus} facePoint={current.review?.focus} faceBox={current.review?.faceBox} /> : <span className="pg-caption text-pg-text-3">No photo</span>}
           {current && (
             <footer className="pg-viewer-bar is-bottom">
               <span className="flex-1 truncate">{current.fileName}</span>
               <span>{current.rating ?? 0}★</span>
               <span>{current.pick === 'pick' ? 'Pick' : current.pick === 'reject' ? 'Reject' : 'Unflagged'}</span>
-              {current.sharpness !== undefined && <span title="Relative sharpness">Sharpness {Math.round(current.sharpness)}</span>}
+              {(issues.get(current.id) ?? []).length > 0 && (
+                <span className="pg-cull-issue-list">{(issues.get(current.id) ?? []).map((x) => ISSUE_LABELS[x]).join(' · ')}</span>
+              )}
+              {current.review?.faces !== undefined && (
+                <span title="Faces found on this device">{current.review.faces === 1 ? '1 face' : `${current.review.faces} faces`}</span>
+              )}
+              {current.sharpness !== undefined && (
+                <span title="Relative sharpness of the whole frame, and of the eyes when there is a face">
+                  Sharpness {Math.round(current.review?.faceSharpness ?? current.sharpness)}
+                </span>
+              )}
             </footer>
           )}
         </section>
