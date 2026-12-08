@@ -117,7 +117,7 @@ Clone (S), WB picker (W), Colour picker (I), Annotate (N). Long-press opens vari
 - Keyboard: 0–5 rate, 6–9/- colour tags, P/X pick/reject, arrows move, Space toggles 100 %.
 - Viewer header: single/multi/primary-only layout, layer picker, R G B L readout under the cursor (0–255), zoom field.
 - Viewer footer: ISO, shutter, aperture, focal length, file name, rating dots, colour tag.
-- Overlays (from the toolbar): Before/after (split, side by side, toggle with `\`), grid, exposure warning, focus
+- Overlays (from the toolbar): Before/after (split, side by side, toggle with Y), grid, exposure warning, focus
   mask, proof. Surround: dark, mid grey, light.
 
 ## 8. Hardware control surfaces

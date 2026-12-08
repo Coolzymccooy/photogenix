@@ -1,0 +1,184 @@
+/**
+ * Every tab and tool in the studio (docs/studio-shell-spec.md §6).
+ * A tool the engine cannot run yet is listed with status 'planned' and the release that brings it.
+ */
+
+export type TabId =
+  | 'library'
+  | 'tether'
+  | 'shape'
+  | 'style'
+  | 'adjust'
+  | 'retouch'
+  | 'refine'
+  | 'generate'
+  | 'export'
+  | 'deliver';
+
+/** Tools with a custom body; everything else renders its params as slider rows. */
+export type ToolKind =
+  | 'sliders'
+  | 'histogram'
+  | 'presets'
+  | 'copy-apply'
+  | 'crop'
+  | 'rotation'
+  | 'generate'
+  | 'export'
+  | 'library-folders'
+  | 'library-filters'
+  | 'metadata'
+  | 'planned';
+
+export interface ToolDef {
+  readonly id: string;
+  readonly tab: TabId;
+  readonly label: string;
+  readonly kind: ToolKind;
+  readonly params?: readonly string[];
+  /** Release that brings a planned tool. */
+  readonly release?: number;
+  readonly openByDefault?: boolean;
+}
+
+export interface TabDef {
+  readonly id: TabId;
+  readonly label: string;
+  readonly shortcut: string;
+}
+
+export const TABS: readonly TabDef[] = Object.freeze([
+  { id: 'library', label: 'Library', shortcut: '⌘1' },
+  { id: 'tether', label: 'Tether', shortcut: '⌘2' },
+  { id: 'shape', label: 'Shape', shortcut: '⌘3' },
+  { id: 'style', label: 'Style', shortcut: '⌘4' },
+  { id: 'adjust', label: 'Adjust', shortcut: '⌘5' },
+  { id: 'retouch', label: 'Retouch', shortcut: '⌘6' },
+  { id: 'refine', label: 'Refine', shortcut: '⌘7' },
+  { id: 'generate', label: 'Generate', shortcut: '⌘8' },
+  { id: 'export', label: 'Export', shortcut: '⌘9' },
+  { id: 'deliver', label: 'Deliver', shortcut: '⌘0' },
+]);
+
+const planned = (tab: TabId, id: string, label: string, release: number): ToolDef => ({
+  id: `${tab}.${id}`,
+  tab,
+  label,
+  kind: 'planned',
+  release,
+});
+
+const sliders = (tab: TabId, id: string, label: string, params: readonly string[], openByDefault = false): ToolDef => ({
+  id: `${tab}.${id}`,
+  tab,
+  label,
+  kind: 'sliders',
+  params,
+  openByDefault,
+});
+
+export const TOOLS: readonly ToolDef[] = Object.freeze([
+  // Library
+  { id: 'library.folders', tab: 'library', label: 'Folders and import', kind: 'library-folders', openByDefault: true },
+  { id: 'library.filters', tab: 'library', label: 'Filters', kind: 'library-filters', openByDefault: true },
+  { id: 'library.metadata', tab: 'library', label: 'Metadata', kind: 'metadata' },
+  planned('library', 'catalog', 'Catalogs and sessions', 3),
+  planned('library', 'collections', 'Collections and albums', 3),
+  planned('library', 'keywords', 'Keywords', 3),
+  planned('library', 'hot-folder', 'Hot folder', 3),
+  planned('library', 'faces', 'People', 3),
+
+  // Tether
+  planned('tether', 'camera', 'Camera', 6),
+  planned('tether', 'settings', 'Capture settings', 6),
+  planned('tether', 'focus', 'Focus', 6),
+  planned('tether', 'live-view', 'Live view', 6),
+  planned('tether', 'next-capture', 'Next capture naming', 6),
+  planned('tether', 'location', 'Next capture location', 6),
+  planned('tether', 'on-capture', 'Adjustments on capture', 6),
+  planned('tether', 'overlay', 'Overlay', 6),
+  planned('tether', 'evaluation', 'Exposure evaluation', 6),
+
+  // Shape
+  { id: 'shape.crop', tab: 'shape', label: 'Crop', kind: 'crop', openByDefault: true },
+  { id: 'shape.rotation', tab: 'shape', label: 'Rotation and flip', kind: 'rotation', params: ['shape.rotation.angle'], openByDefault: true },
+  sliders('shape', 'keystone', 'Keystone', ['shape.keystone.vertical', 'shape.keystone.horizontal'], true),
+  planned('shape', 'lens', 'Lens correction', 5),
+  planned('shape', 'grid', 'Grid and guides', 3),
+
+  // Style
+  { id: 'style.presets', tab: 'style', label: 'Styles and presets', kind: 'presets', openByDefault: true },
+  { id: 'style.copy-apply', tab: 'style', label: 'Copy and apply', kind: 'copy-apply', openByDefault: true },
+  planned('style', 'base', 'Base characteristics', 5),
+  planned('style', 'match-look', 'Match look', 4),
+  planned('style', 'personal-style', 'Personal style', 4),
+
+  // Adjust
+  { id: 'adjust.histogram', tab: 'adjust', label: 'Histogram', kind: 'histogram', openByDefault: true },
+  planned('adjust', 'layers', 'Layers and masks', 4),
+  planned('adjust', 'style-brushes', 'Style brushes', 4),
+  sliders('adjust', 'white-balance', 'White balance', ['adjust.white_balance.kelvin', 'adjust.white_balance.tint'], true),
+  sliders('adjust', 'exposure', 'Exposure', [
+    'adjust.exposure.exposure',
+    'adjust.exposure.contrast',
+    'adjust.exposure.saturation',
+    'adjust.exposure.vibrance',
+  ], true),
+  sliders('adjust', 'hdr', 'High dynamic range', [
+    'adjust.hdr.highlight',
+    'adjust.hdr.shadow',
+    'adjust.hdr.white',
+    'adjust.hdr.black',
+  ]),
+  planned('adjust', 'levels', 'Levels', 4),
+  planned('adjust', 'curve', 'Curve', 4),
+  planned('adjust', 'colour-editor', 'Colour editor', 4),
+  planned('adjust', 'colour-balance', 'Colour balance', 4),
+  planned('adjust', 'black-white', 'Black and white', 4),
+  sliders('adjust', 'clarity', 'Clarity', ['adjust.clarity.clarity']),
+  sliders('adjust', 'dehaze', 'Dehaze', ['adjust.dehaze.amount']),
+  sliders('adjust', 'vignetting', 'Vignetting', ['adjust.vignetting.amount']),
+  planned('adjust', 'auto', 'Auto adjust', 4),
+
+  // Retouch
+  planned('retouch', 'people', 'People', 5),
+  planned('retouch', 'face-skin', 'Face skin', 5),
+  planned('retouch', 'stray-hair', 'Stray hair', 5),
+  planned('retouch', 'eyes', 'Eyes', 5),
+  planned('retouch', 'teeth', 'Teeth', 5),
+  planned('retouch', 'body-skin', 'Body skin', 5),
+  planned('retouch', 'skin-tone', 'Skin tone', 5),
+  planned('retouch', 'liquify', 'Liquify and shape', 7),
+
+  // Refine
+  planned('refine', 'navigator', 'Navigator', 3),
+  planned('refine', 'focus-loupe', 'Focus loupe', 5),
+  sliders('refine', 'sharpening', 'Sharpening', ['refine.sharpening.amount'], true),
+  sliders('refine', 'noise', 'Noise reduction', ['refine.noise.luminance'], true),
+  sliders('refine', 'grain', 'Film grain', ['refine.grain.impact'], true),
+  planned('refine', 'dust', 'Dust and spots', 4),
+  planned('refine', 'fringing', 'Purple fringing', 5),
+  planned('refine', 'moire', 'Moiré', 5),
+
+  // Generate
+  { id: 'generate.tools', tab: 'generate', label: 'Generative edits', kind: 'generate', openByDefault: true },
+  planned('generate', 'likeness', 'Likeness check', 4),
+  planned('generate', 'composite', 'Composite layers', 4),
+
+  // Export
+  { id: 'export.recipes', tab: 'export', label: 'Recipes', kind: 'export', openByDefault: true },
+  planned('export', 'watermark', 'Watermark', 3),
+  planned('export', 'metadata', 'Metadata', 3),
+  planned('export', 'credentials', 'Content credentials', 6),
+  planned('export', 'proofing', 'Proofing', 5),
+
+  // Deliver
+  planned('deliver', 'galleries', 'Client galleries', 8),
+  planned('deliver', 'find-me', 'Find me', 8),
+  planned('deliver', 'favourites', 'Favourites', 8),
+  planned('deliver', 'orders', 'Orders and prints', 8),
+]);
+
+export function toolsForTab(tab: TabId): readonly ToolDef[] {
+  return TOOLS.filter((t) => t.tab === tab);
+}

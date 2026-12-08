@@ -27,7 +27,7 @@ describe('Design tokens and Release 0 UI hygiene', () => {
   });
 
   it('uses sentence-case tool names and disables mock video tools', () => {
-    const toolsPanel = fs.readFileSync(path.join(root, 'components/ToolsPanel.tsx'), 'utf8');
+    const toolsPanel = fs.readFileSync(path.join(root, 'services/generativeTools.ts'), 'utf8');
     const app = fs.readFileSync(path.join(root, 'App.tsx'), 'utf8');
 
     expect(toolsPanel).not.toMatch(/SUPER_ENGINE|NEURAL_BEAUTY|OBJ_ERASER|EXECUTE_PIPELINE/);

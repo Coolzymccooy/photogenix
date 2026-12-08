@@ -7,21 +7,39 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { ToolsPanel } from './components/ToolsPanel';
-import { DevelopPanel } from './components/DevelopPanel';
+import { GenerateBody } from './components/studio/GenerateBody';
 import { ExportRecipesModal } from './components/ExportRecipesModal';
 import { PromptEditBar } from './components/PromptEditBar';
-import { ComparisonSlider } from './components/ComparisonSlider';
 import { VideoWorkspace } from './components/VideoWorkspace';
-import { GalleryStrip } from './components/GalleryStrip';
 import { ReviewModal } from './components/ReviewModal';
 import { LandingPage } from './components/LandingPage';
 import { AuthModal } from './components/AuthModal';
-import { CheckpointPanel } from './components/CheckpointPanel';
 import { HelpCorner } from './components/HelpCorner';
 import { CreationModal } from './components/CreationModal';
-import { AILens } from './components/AILens';
-import { Button } from './components/ui/Button';
+import { Toolbar } from './components/studio/Toolbar';
+import { ToolPanel } from './components/studio/ToolPanel';
+import { Browser } from './components/studio/Browser';
+import { Viewer, type CompareMode, type ZoomLevel } from './components/studio/Viewer';
+import { SurfacesDialog } from './components/studio/SurfacesDialog';
+import { announceValue } from './components/studio/controls';
+import { CURSOR_TOOLS, type CursorToolId } from './components/studio/cursorTools';
+import { TABS, type TabId } from './components/studio/toolCatalog';
+import { loadPixels, readPixel } from './components/studio/pixels';
+import { useStudioKeys } from './hooks/useStudioKeys';
+import { useControlSurfaces } from './hooks/useControlSurfaces';
+import { getParam, nudgeParam, setParamNormalized, formatParam } from './services/controls/paramRegistry';
+import { neutralWhiteBalance } from './services/controls/whiteBalancePicker';
+import type { SurfaceEvent } from './services/controls/surfaceMapping';
+import {
+  DEFAULT_FILTER,
+  matchesFilter,
+  setColorTag,
+  setPick,
+  setRating,
+  type BrowserFilter,
+  type ColorTag,
+  type PickState,
+} from './services/library';
 
 import {
   transformImage,
@@ -57,12 +75,10 @@ import type { HistogramData } from './services/generated/HistogramData';
 import { AuthService, UserProfile } from './services/authService';
 import { StorageService } from './services/storageService';
 import { Analytics } from './services/analyticsService';
-import { Scan, Cpu, PackageOpen, HelpCircle, Sparkles, Binary, Sliders, Download, AlertTriangle, Grid3x3 } from 'lucide-react';
+import { PackageOpen } from 'lucide-react';
 import { ToolType, ProjectItem, HistoryItem, MediaType } from './types';
 
 type ViewState = 'landing' | 'app';
-type SidebarMode = 'develop' | 'ai-tools';
-type ViewerSurround = 'dark' | 'mid' | '50';
 
 const RAW_EXTENSIONS = [
   'dng', 'cr2', 'cr3', 'crw', 'nef', 'nrw', 'arw', 'sr2', 'srf',
@@ -145,13 +161,17 @@ const App: React.FC = () => {
   const [isReviewOpen, setIsReviewOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isPromptBarOpen, setIsPromptBarOpen] = useState(false);
-  const [isLensOpen, setIsLensOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isCreationOpen, setIsCreationOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  const [sidebarMode, setSidebarMode] = useState<SidebarMode>('develop');
-  const [viewerSurround, setViewerSurround] = useState<ViewerSurround>('dark');
+  const [tab, setTab] = useState<TabId>('adjust');
+  const [cursorTool, setCursorTool] = useState<CursorToolId>('pan');
+  const [compare, setCompare] = useState<CompareMode>('after');
+  const [zoom, setZoom] = useState<ZoomLevel>('fit');
+  const [filter, setFilter] = useState<BrowserFilter>(DEFAULT_FILTER);
+  const [imageSize, setImageSize] = useState<{ w: number; h: number } | null>(null);
+  const [isSurfacesOpen, setIsSurfacesOpen] = useState(false);
   const [showExposureWarning, setShowExposureWarning] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
   const [copiedRecipe, setCopiedRecipe] = useState<EditRecipe | null>(null);
@@ -558,6 +578,7 @@ const App: React.FC = () => {
         recipe: createDefaultRecipe(),
         isRaw,
         fileExtension: ext,
+        fileName: file.name,
       };
       newItems.push(item);
       if (needsNativeDecode) itemsNeedingNativeDecode.push(item);
@@ -677,7 +698,7 @@ const App: React.FC = () => {
       } else if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsPromptBarOpen(v => !v);
-      } else if (e.key.toLowerCase() === 'e') {
+      } else if (e.key.toLowerCase() === 'e' && !e.shiftKey) {
         e.preventDefault();
         if (currentItem) setIsExportOpen(true);
       } else if (e.key.toLowerCase() === 'o') {
@@ -852,360 +873,339 @@ const App: React.FC = () => {
     }
   }, [currentItem, activeTool, isProcessing, spotRadius]);
 
-  const RenderWorkspace = () => {
-    if (!sessionReady) return (
-      <div className="flex flex-col items-center gap-3 font-sans">
-        <Binary size={32} className="text-accent-line" />
-        <span className="text-pg-text-2 text-xs">Loading workspace…</span>
-      </div>
-    );
+  /* ---------------- studio shell wiring (docs/studio-shell-spec.md) ---------------- */
 
-    if (!currentItem) return (
-      <div className="flex flex-col items-center justify-center p-12 text-center">
-        <button
-          type="button"
-          className="px-16 py-12 border border-dashed border-line-strong bg-pane rounded-md flex flex-col items-center gap-3 hover:bg-elevated transition-colors"
-          onClick={() => handleAddFile('image')}
-        >
-          <PackageOpen size={40} className="text-pg-text-3" />
-          <span className="text-sm font-medium text-pg-text">Import photos</span>
-          <span className="text-xs text-pg-text-3">JPEG, PNG, TIFF, or camera RAW</span>
-        </button>
-      </div>
-    );
+  const visibleItems = useMemo(() => items.filter((i) => matchesFilter(i, filter)), [items, filter]);
 
-    const hasVariants = Boolean(currentItem.variants && currentItem.variants.length > 0);
-    const activeVariant = hasVariants
-      ? resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl)
-      : null;
-    const baseAfter = activeVariant
-      ? activeVariant.url
-      : currentItem.processedUrl || currentItem.originalUrl;
-    const isCoordinateMode = sidebarMode === 'ai-tools' && activeTool === 'spot-heal-pro';
-    const afterImage = isCoordinateMode ? baseAfter : (developPreviewUrl || baseAfter);
-    const isDevelopingRaw = currentItem.status === 'developing';
-    return currentItem.mediaType === 'image' ? (
-      <div className="w-full h-full p-6">
-        <ComparisonSlider
-          itemId={currentItem.id}
-          beforeImage={currentItem.originalUrl}
-          afterImage={afterImage}
-          isProcessing={isProcessing || isDevelopingRaw}
-          processingMessage={isDevelopingRaw ? `Decoding ${currentItem.fileExtension?.toUpperCase() || 'RAW'} in 16-bit Rust engine…` : loadingMessage}
-          isCoordinateMode={isCoordinateMode}
-          onCoordinateSelect={handleCoordinateSelect}
-          spotRadius={spotRadius}
-          onRefresh={loadSession}
-          showGrid={showGrid}
-        />
-      </div>
-    ) : (
-      <VideoWorkspace item={currentItem} isProcessing={isProcessing} />
-    );
+  const updateItem = useCallback((id: string, fn: (p: ProjectItem) => ProjectItem) => {
+    setItems((prev) => prev.map((p) => (p.id === id ? fn(p) : p)));
+  }, []);
+
+  const updateSelected = useCallback(
+    (fn: (p: ProjectItem) => ProjectItem) => {
+      const ids = new Set(selectedIds);
+      setItems((prev) => prev.map((p) => (ids.has(p.id) ? fn(p) : p)));
+    },
+    [selectedIds],
+  );
+
+  const stepSelection = useCallback(
+    (dir: 1 | -1) => {
+      if (visibleItems.length === 0) return;
+      const idx = visibleItems.findIndex((i) => i.id === selectedIds[0]);
+      const next = visibleItems[Math.min(visibleItems.length - 1, Math.max(0, idx + dir))];
+      if (next) setSelectedIds([next.id]);
+    },
+    [visibleItems, selectedIds],
+  );
+
+  const selectCursorTool = useCallback((id: CursorToolId) => {
+    setCursorTool(id);
+    const def = CURSOR_TOOLS.find((t) => t.id === id);
+    if (def?.tab) setTab(def.tab);
+    if (id === 'heal') setActiveTool('spot-heal-pro');
+    if (id === 'zoom') setZoom((z) => (z === 'fit' ? 1 : 'fit'));
+  }, []);
+
+  const handleSurfaceEvent = useCallback(
+    (e: SurfaceEvent) => {
+      if (e.kind === 'param-absolute' || e.kind === 'param-relative') {
+        if (!currentItem) return;
+        const def = getParam(e.id);
+        const next = e.kind === 'param-absolute' ? setParamNormalized(currentRecipe, def, e.t) : nudgeParam(currentRecipe, def, e.steps);
+        updateCurrentRecipe(next, true);
+        announceValue(def.label, formatParam(def, next[def.key]));
+        return;
+      }
+      const tabIdx = TABS.findIndex((t) => t.id === tab);
+      switch (e.id) {
+        case 'edit.undo':
+          handleRecipeUndo();
+          break;
+        case 'edit.redo':
+          handleRecipeRedo();
+          break;
+        case 'browser.next':
+          stepSelection(1);
+          break;
+        case 'browser.prev':
+          stepSelection(-1);
+          break;
+        case 'browser.pick':
+          updateSelected((p) => setPick(p, 'pick'));
+          break;
+        case 'browser.reject':
+          updateSelected((p) => setPick(p, 'reject'));
+          break;
+        case 'tab.next':
+          setTab(TABS[(tabIdx + 1) % TABS.length].id);
+          break;
+        case 'tab.prev':
+          setTab(TABS[(tabIdx + TABS.length - 1) % TABS.length].id);
+          break;
+        case 'view.compare':
+          setCompare((c) => (c === 'after' ? 'split' : 'after'));
+          break;
+        case 'view.fit':
+          setZoom((z) => (z === 'fit' ? 1 : 'fit'));
+          break;
+        default: {
+          const rating = Number(e.id.split('.').pop());
+          updateSelected((p) => ({ ...p, rating }));
+        }
+      }
+    },
+    [currentItem, currentRecipe, updateCurrentRecipe, handleRecipeUndo, handleRecipeRedo, stepSelection, updateSelected, tab],
+  );
+
+  const surfaces = useControlSurfaces(currentRecipe, handleSurfaceEvent);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return undefined;
+    const w = window as unknown as { __pgSurface?: { simulate: typeof surfaces.simulate } };
+    w.__pgSurface = { simulate: surfaces.simulate };
+    return () => {
+      delete w.__pgSurface;
+    };
+  }, [surfaces.simulate]);
+
+  useStudioKeys({
+    enabled: viewState === 'app' && !isExportOpen && !isReviewOpen && !isSurfacesOpen,
+    setCursorTool: selectCursorTool,
+    rate: (r) => updateSelected((p) => (r === 0 ? { ...p, rating: 0 } : setRating(p, r))),
+    tag: (t: ColorTag) => updateSelected((p) => setColorTag(p, t)),
+    pick: (pk: PickState | null) => updateSelected((p) => setPick(p, pk)),
+    step: stepSelection,
+    toggleFit: () => setZoom((z) => (z === 'fit' ? 1 : 'fit')),
+    toggleCompare: () => setCompare((c) => (c === 'after' ? 'split' : 'after')),
+    setTab,
+    toggleGrid: () => setShowGrid((v) => !v),
+    toggleClipping: () => setShowExposureWarning((v) => !v),
+    cull: () => setIsReviewOpen(true),
+    reset: handleRecipeReset,
+    rotate: (dir) => updateCurrentRecipe({ ...currentRecipe, rotate_90_steps: (currentRecipe.rotate_90_steps + (dir > 0 ? 1 : 3)) % 4 }, true),
+  });
+
+  const handleViewerPick = useCallback(
+    async (fx: number, fy: number) => {
+      if (!currentItem) return;
+      try {
+        const src = await loadPixels(currentItem.originalUrl);
+        const wb = neutralWhiteBalance(readPixel(src, fx, fy));
+        if (!wb) {
+          setStatusError('Pick a mid-tone grey, not black or white');
+          return;
+        }
+        updateCurrentRecipe({ ...currentRecipe, ...wb }, true);
+        announceValue('White balance', `${wb.temperature_k} K · ${wb.tint > 0 ? '+' : ''}${wb.tint}`);
+      } catch (err) {
+        console.error('White balance pick failed', err);
+        setStatusError('Could not read that pixel');
+      }
+    },
+    [currentItem, currentRecipe, updateCurrentRecipe],
+  );
+
+  const hasVariants = Boolean(currentItem?.variants && currentItem.variants.length > 0);
+  const activeVariant =
+    currentItem && hasVariants ? resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl) : null;
+  const baseAfter = currentItem ? (activeVariant ? activeVariant.url : currentItem.processedUrl || currentItem.originalUrl) : '';
+  const healMode = cursorTool === 'heal';
+  const afterUrl = healMode ? baseAfter : developPreviewUrl || baseAfter;
+  const isDevelopingRaw = currentItem?.status === 'developing';
+  const busyText = isDevelopingRaw ? `Decoding ${currentItem?.fileExtension?.toUpperCase() ?? 'RAW'}` : isProcessing ? loadingMessage : null;
+  const footer = currentItem
+    ? [
+        currentItem.fileName ?? currentItem.id.slice(0, 8),
+        (currentItem.fileExtension ?? '').toUpperCase(),
+        imageSize ? `${imageSize.w} × ${imageSize.h}` : '',
+        `${currentItem.rating ?? 0}★`,
+        engineRenderMs !== null ? `${engineRenderMs} ms` : '',
+      ].filter(Boolean)
+    : ['No photo'];
+  const captureInfo = currentItem && liveHistogram ? [`Shadow clip ${liveHistogram.clipped_shadows}`] : [];
+
+  const emptyState = (
+    <button
+      type="button"
+      className="flex flex-col items-center gap-2 px-12 py-10 border border-dashed border-line-strong rounded-md bg-pane hover:bg-elevated"
+      onClick={() => handleAddFile('image')}
+    >
+      <PackageOpen size={32} className="text-pg-text-3" />
+      <span className="text-sm text-pg-text">Import photos</span>
+    </button>
+  );
+
+  const generateTools = (
+    <GenerateBody
+      activeTool={activeTool}
+      onSelectTool={(id) => {
+        setActiveTool(id);
+        setCursorTool(id === 'spot-heal-pro' ? 'heal' : cursorTool === 'heal' ? 'pan' : cursorTool);
+      }}
+      isProcessing={isProcessing}
+      selectedCount={selectedIds.length}
+      healRadius={spotRadius}
+      onHealRadius={setSpotRadius}
+      onProcess={handleProcess}
+    />
+  );
+
+  const removeItem = (id: string) => {
+    const removed = items.find((i) => i.id === id);
+    if (removed) {
+      previewBytesCacheRef.current.delete(removed.originalUrl);
+      if (removed.processedUrl) previewBytesCacheRef.current.delete(removed.processedUrl);
+      removed.variants?.forEach((v) => previewBytesCacheRef.current.delete(v.url));
+    }
+    StorageService.removeItem(id);
+    rawFileByIdRef.current.delete(id);
+    clearDraftForItem(id);
+    setRecipeHistories((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setItems((prev) => prev.filter((i) => i.id !== id));
+    setSelectedIds((prev) => prev.filter((x) => x !== id));
   };
 
-  return (
-    <div
-      className="flex flex-col h-screen bg-base overflow-hidden relative"
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
-    >
-      {isDragOver && (
-        <div className="absolute inset-0 z-[200] bg-ground/90 flex items-center justify-center pointer-events-none">
-          <div className="border-2 border-dashed border-accent-line rounded-md p-12 text-center bg-pane">
-            <PackageOpen size={44} className="text-accent-line mx-auto mb-3" />
-            <span className="text-pg-text text-sm font-medium">Drop photos to import</span>
-          </div>
-        </div>
-      )}
-      {viewState === 'landing' ? (
-        <LandingPage
-          onGetStarted={() => setIsAuthModalOpen(true)}
-          isAuthenticated={!!user}
-          onReturnToApp={() => setViewState('app')}
-        />
-      ) : (
-        <div className="flex flex-1 overflow-hidden">
-          <div className="flex flex-col w-full md:w-[280px] shrink-0 border-r border-line bg-pane overflow-hidden">
-            <div className="grid grid-cols-2 border-b border-line shrink-0">
-              <button
-                type="button"
-                aria-pressed={sidebarMode === 'develop'}
-                onClick={() => setSidebarMode('develop')}
-                className={`h-9 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                  sidebarMode === 'develop'
-                    ? 'bg-sunken text-pg-text border-b-2 border-accent-line'
-                    : 'bg-pane text-pg-text-2 hover:text-pg-text'
-                }`}
-              >
-                <Sliders size={13} />
-                <span>Develop</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={sidebarMode === 'ai-tools'}
-                onClick={() => setSidebarMode('ai-tools')}
-                className={`h-9 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                  sidebarMode === 'ai-tools'
-                    ? 'bg-sunken text-pg-text border-b-2 border-accent-line'
-                    : 'bg-pane text-pg-text-2 hover:text-pg-text'
-                }`}
-              >
-                <Sparkles size={13} />
-                <span>AI tools</span>
-              </button>
-            </div>
-            <div className="flex-1 min-h-0 overflow-hidden">
-              {sidebarMode === 'develop' ? (
-                <DevelopPanel
-                  recipe={currentRecipe}
-                  histogram={liveHistogram}
-                  canUndo={currentHistory.past.length > 0}
-                  canRedo={currentHistory.future.length > 0}
-                  hasCopiedAdjustments={copiedRecipe !== null}
-                  selectedCount={selectedIds.length}
-                  engineMs={engineRenderMs}
-                  sourceAspect={sourceAspect}
-                  onChangeRecipe={updateCurrentRecipe}
-                  onUndo={handleRecipeUndo}
-                  onRedo={handleRecipeRedo}
-                  onReset={handleRecipeReset}
-                  onCopyAdjustments={() => setCopiedRecipe({ ...currentRecipe })}
-                  onApplyAdjustments={handleApplyCopiedAdjustments}
-                />
-              ) : (
-                <ToolsPanel
-                  onProcess={handleProcess}
-                  isProcessing={isProcessing}
-                  activeTool={activeTool}
-                  setActiveTool={setActiveTool}
-                  projectCount={items.length}
-                  onGoHome={() => setViewState('landing')}
-                  activeMediaType={activeMediaType}
-                  onSwitchMediaType={setActiveMediaType}
-                  rangeValue={spotRadius}
-                  onRangeChange={setSpotRadius}
-                  selectedCount={selectedIds.length}
-                />
-              )}
-            </div>
-          </div>
-
-          <main className="flex-1 flex flex-col min-w-0 bg-viewer relative">
-            <header className="h-10 bg-ground border-b border-line flex items-center justify-between px-4 shrink-0 z-40 gap-2">
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setIsReviewOpen(true)} disabled={items.length === 0}>
-                  Review
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsPromptBarOpen(v => !v)}
-                  icon={<Sparkles size={13} className="text-accent-line" />}
-                >
-                  Prompt edit
-                </Button>
-                {currentItem?.variants && currentItem.variants.length > 1 && (
-                  <select
-                    aria-label="Select image variant"
-                    value={currentItem.activeVariantId || currentItem.variants[currentItem.variants.length - 1].id}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      setItems(prev => prev.map(p => {
-                        if (p.id !== currentItem.id) return p;
-                        const chosen = p.variants?.find(v => v.id === nextId);
-                        return {
-                          ...p,
-                          activeVariantId: nextId,
-                          processedUrl: chosen && chosen.kind !== 'original' ? chosen.url : null,
-                        };
-                      }));
-                    }}
-                    className="h-7 px-2 bg-sunken border border-line-strong rounded-sm text-xs text-pg-text"
-                  >
-                    {currentItem.variants.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="hidden md:flex items-center bg-sunken border border-line rounded-sm p-0.5 text-[11px]" role="group" aria-label="Viewer surround">
-                  {(['dark', 'mid', '50'] as ViewerSurround[]).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      aria-pressed={viewerSurround === s}
-                      onClick={() => setViewerSurround(s)}
-                      className={`h-6 px-2 rounded-sm ${viewerSurround === s ? 'bg-elevated text-pg-text' : 'text-pg-text-2 hover:text-pg-text'}`}
-                    >
-                      {s === 'dark' ? 'Dark' : s === 'mid' ? 'Mid' : '50%'}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    aria-label="Toggle exposure clipping warning"
-                    aria-pressed={showExposureWarning}
-                    onClick={() => setShowExposureWarning(v => !v)}
-                    className={`w-7 h-7 flex items-center justify-center rounded-sm border transition-colors ${showExposureWarning ? 'bg-accent-tint text-warn border-accent-line' : 'bg-pane text-pg-text-2 border-line hover:text-pg-text hover:bg-elevated'}`}
-                  >
-                    <AlertTriangle size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Toggle composition grid"
-                    aria-pressed={showGrid}
-                    onClick={() => setShowGrid(v => !v)}
-                    className={`w-7 h-7 flex items-center justify-center rounded-sm border transition-colors ${showGrid ? 'bg-accent-tint text-accent-line border-accent-line' : 'bg-pane text-pg-text-2 border-line hover:text-pg-text hover:bg-elevated'}`}
-                  >
-                    <Grid3x3 size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Toggle AI lens inspection"
-                    aria-pressed={isLensOpen}
-                    onClick={() => setIsLensOpen(!isLensOpen)}
-                    className={`w-7 h-7 flex items-center justify-center rounded-sm border transition-colors ${isLensOpen ? 'bg-accent-tint text-accent-line border-accent-line' : 'bg-pane text-pg-text-2 border-line hover:text-pg-text hover:bg-elevated'}`}
-                  >
-                    <Scan size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Open help panel"
-                    aria-pressed={isHelpOpen}
-                    onClick={() => setIsHelpOpen(!isHelpOpen)}
-                    className="w-7 h-7 flex items-center justify-center rounded-sm border bg-pane text-pg-text-2 border-line hover:text-pg-text hover:bg-elevated transition-colors"
-                  >
-                    <HelpCircle size={14} />
-                  </button>
-                </div>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon={<Download size={13} />}
-                  disabled={!currentItem}
-                  onClick={() => setIsExportOpen(true)}
-                >
-                  Export
-                </Button>
-              </div>
-            </header>
-
-            {statusError && (
-              <div role="alert" className="px-4 py-2 bg-pane border-b border-line flex items-center justify-between gap-3 text-xs text-danger-text">
-                <span>{statusError}</span>
-                <button type="button" onClick={() => setStatusError(null)} className="text-pg-text-2 hover:text-pg-text underline">
-                  Dismiss
-                </button>
-              </div>
-            )}
-
-            <div
-              className="flex-1 relative flex items-center justify-center overflow-hidden"
-              style={{
-                backgroundColor:
-                  viewerSurround === 'mid' ? '#4D4D4D' : viewerSurround === '50' ? '#808080' : 'var(--pg-viewer)',
-              }}
-            >
-              {RenderWorkspace()}
-              {isLensOpen && currentItem?.mediaType === 'image' && (
-                <AILens imageUrl={developPreviewUrl || currentItem.processedUrl || currentItem.originalUrl} isOpen={isLensOpen} onClose={() => setIsLensOpen(false)} />
-              )}
-            </div>
-
-            <PromptEditBar
-              isOpen={isPromptBarOpen}
-              recipe={currentRecipe}
-              onApply={(next) => {
-                updateCurrentRecipe(next, true);
-                setSidebarMode('develop');
-              }}
-              onClose={() => setIsPromptBarOpen(false)}
-            />
-
-            <HelpCorner isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
-          </main>
-
-          <CheckpointPanel
-            checkpoints={currentItem?.checkpoints || []}
-            currentUrl={currentItem?.processedUrl || null}
-            onRestore={(item) => setItems(prev => prev.map(p => p.id === currentItem?.id ? {
-              ...p,
-              processedUrl: item.url,
-              activeVariantId: findVariantIdForCheckpoint(p.variants, item.id, item.url),
-            } : p))}
-            onRemove={(id) => setItems(prev => prev.map(p => {
-              if (p.id !== currentItem?.id) return p;
-              const remaining = p.checkpoints.filter(c => c.id !== id);
-              const removedActive = p.activeVariantId === id;
-              const fallback = remaining[remaining.length - 1] || null;
-              return {
-                ...p,
-                checkpoints: remaining,
-                processedUrl: removedActive ? (fallback ? fallback.url : null) : p.processedUrl,
-                activeVariantId: removedActive
-                  ? findVariantIdForCheckpoint(p.variants, fallback?.id ?? null, fallback?.url ?? null)
-                  : p.activeVariantId,
-              };
-            }))}
-            onReset={() => setItems(prev => prev.map(p => p.id === currentItem?.id ? {
-              ...p,
-              processedUrl: null,
-              activeVariantId: 'v0-original',
-            } : p))}
+  if (viewState === 'landing') {
+    return (
+      <>
+        <LandingPage onGetStarted={() => setIsAuthModalOpen(true)} isAuthenticated={!!user} onReturnToApp={() => setViewState('app')} />
+        {isAuthModalOpen && (
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            onClose={() => setIsAuthModalOpen(false)}
+            onSuccess={(u) => {
+              setUser(u);
+              setIsAuthModalOpen(false);
+              setViewState('app');
+            }}
           />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="pg-shell" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
+      <Toolbar
+        cursorTool={cursorTool}
+        onCursorTool={selectCursorTool}
+        canUndo={currentHistory.past.length > 0}
+        canRedo={currentHistory.future.length > 0}
+        hasPhoto={Boolean(currentItem)}
+        showGrid={showGrid}
+        showClipping={showExposureWarning}
+        promptOpen={isPromptBarOpen}
+        onImport={() => handleAddFile('image')}
+        onExport={() => setIsExportOpen(true)}
+        onCull={() => setIsReviewOpen(true)}
+        onUndo={handleRecipeUndo}
+        onRedo={handleRecipeRedo}
+        onReset={handleRecipeReset}
+        onToggleGrid={() => setShowGrid((v) => !v)}
+        onToggleClipping={() => setShowExposureWarning((v) => !v)}
+        onTogglePrompt={() => setIsPromptBarOpen((v) => !v)}
+        onSurfaces={() => setIsSurfacesOpen(true)}
+        onHelp={() => setIsHelpOpen((v) => !v)}
+      />
+      <div className="pg-shell-body">
+        <ToolPanel
+          tab={tab}
+          onTabChange={setTab}
+          recipe={currentRecipe}
+          histogram={liveHistogram}
+          captureInfo={captureInfo}
+          sourceAspect={sourceAspect}
+          currentItem={currentItem ?? null}
+          imageSize={imageSize}
+          itemCount={items.length}
+          selectedCount={selectedIds.length}
+          hasCopied={copiedRecipe !== null}
+          filter={filter}
+          onFilterChange={setFilter}
+          onChangeRecipe={updateCurrentRecipe}
+          onCopy={() => setCopiedRecipe({ ...currentRecipe })}
+          onApplyCopied={handleApplyCopiedAdjustments}
+          onAddImage={() => handleAddFile('image')}
+          onAddFolder={handleAddFolder}
+          onAddVideo={() => handleAddFile('video')}
+          onOpenExport={() => setIsExportOpen(true)}
+          generateTools={generateTools}
+        />
+        <div className="flex flex-col flex-1 min-w-0 relative">
+          {statusError && (
+            <div role="alert" className="pg-viewer-bar is-top text-danger-text">
+              <span className="flex-1 truncate">{statusError}</span>
+              <button type="button" className="pg-chip-btn" onClick={() => setStatusError(null)}>
+                Dismiss
+              </button>
+            </div>
+          )}
+          {currentItem?.mediaType === 'video' ? (
+            <VideoWorkspace item={currentItem} isProcessing={isProcessing} />
+          ) : (
+            <Viewer
+              beforeUrl={currentItem?.originalUrl ?? ''}
+              afterUrl={afterUrl}
+              compare={compare}
+              onCompareChange={setCompare}
+              zoom={zoom}
+              onZoomChange={setZoom}
+              panEnabled={cursorTool === 'pan'}
+              showGrid={showGrid}
+              showClipping={showExposureWarning}
+              healMode={healMode}
+              healRadius={spotRadius}
+              onHeal={handleCoordinateSelect}
+              pickMode={cursorTool === 'wb'}
+              onPick={handleViewerPick}
+              busyText={busyText}
+              footer={footer}
+              onImageSize={setImageSize}
+              empty={sessionReady ? emptyState : <span className="pg-caption text-pg-text-3">Loading</span>}
+            />
+          )}
+          <PromptEditBar
+            isOpen={isPromptBarOpen}
+            recipe={currentRecipe}
+            onApply={(next) => {
+              updateCurrentRecipe(next, true);
+              setTab('adjust');
+            }}
+            onClose={() => setIsPromptBarOpen(false)}
+          />
+          <HelpCorner isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
+        </div>
+        <Browser
+          items={items}
+          visible={visibleItems}
+          selectedIds={selectedIds}
+          filter={filter}
+          onFilterChange={setFilter}
+          onSelect={handleSelect}
+          onRate={(id, r) => updateItem(id, (p) => setRating(p, r))}
+          onRemove={removeItem}
+          onAdd={() => handleAddFile('image')}
+        />
+      </div>
+
+      {isDragOver && (
+        <div className="pg-dialog-backdrop pointer-events-none">
+          <span className="pg-chip-btn">Drop photos to import</span>
         </div>
       )}
-
-      {viewState !== 'landing' && (
-        <GalleryStrip
-          items={items}
-          selectedIds={selectedIds}
-          onSelect={handleSelect}
-          onAddImage={() => handleAddFile('image')}
-          onAddVideo={() => handleAddFile('video')}
-          onAddFolder={handleAddFolder}
-          onRemove={(id) => {
-            const removed = items.find((i) => i.id === id);
-            if (removed) {
-              previewBytesCacheRef.current.delete(removed.originalUrl);
-              if (removed.processedUrl) previewBytesCacheRef.current.delete(removed.processedUrl);
-              removed.variants?.forEach((v) => previewBytesCacheRef.current.delete(v.url));
-            }
-            StorageService.removeItem(id);
-            rawFileByIdRef.current.delete(id);
-            clearDraftForItem(id);
-            setRecipeHistories((prev) => {
-              if (!(id in prev)) return prev;
-              const next = { ...prev };
-              delete next[id];
-              return next;
-            });
-            setItems(prev => prev.filter(i => i.id !== id));
-          }}
-        />
-      )}
-
-      {isAuthModalOpen && (
-        <AuthModal
-          isOpen={isAuthModalOpen}
-          onClose={() => setIsAuthModalOpen(false)}
-          onSuccess={(u) => { setUser(u); setIsAuthModalOpen(false); setViewState('app'); }}
-        />
-      )}
-
-      {isReviewOpen && <ReviewModal isOpen={isReviewOpen} onClose={() => setIsReviewOpen(false)} items={items} onDownloadAll={() => { }} />}
-
+      {isSurfacesOpen && <SurfacesDialog surfaces={surfaces} onClose={() => setIsSurfacesOpen(false)} />}
+      {isReviewOpen && <ReviewModal isOpen={isReviewOpen} onClose={() => setIsReviewOpen(false)} items={items} onDownloadAll={() => {}} />}
       <ExportRecipesModal
         isOpen={isExportOpen}
         onClose={() => setIsExportOpen(false)}
         sourceUrl={activeBaseUrlForDevelop}
-        sourceFilename={currentItem ? `photo_${currentItem.id.slice(0, 6)}.${currentItem.fileExtension || 'jpg'}` : 'photo.jpg'}
+        sourceFilename={currentItem?.fileName ?? (currentItem ? `photo_${currentItem.id.slice(0, 6)}.${currentItem.fileExtension || 'jpg'}` : 'photo.jpg')}
         variantLabel={currentItem?.variants?.find((v) => v.id === currentItem.activeVariantId)?.label || 'V1'}
         recipe={currentRecipe}
         getFullResBytes={
@@ -1215,16 +1215,14 @@ const App: React.FC = () => {
           (currentItem.isRaw || NATIVE_PREVIEW_EXTENSIONS.includes(currentItem.fileExtension || ''))
             ? async () => {
                 const file = await getRawFileForItem(currentItem);
-                return {
-                  bytes: new Uint8Array(await file.arrayBuffer()),
-                  fileExtension: currentItem.fileExtension,
-                };
+                return { bytes: new Uint8Array(await file.arrayBuffer()), fileExtension: currentItem.fileExtension };
               }
             : undefined
         }
       />
-
-      {isCreationOpen && <CreationModal isOpen={isCreationOpen} onClose={() => setIsCreationOpen(false)} onCreate={() => { }} isProcessing={isProcessing} imageCount={selectedIds.length} />}
+      {isCreationOpen && (
+        <CreationModal isOpen={isCreationOpen} onClose={() => setIsCreationOpen(false)} onCreate={() => {}} isProcessing={isProcessing} imageCount={selectedIds.length} />
+      )}
     </div>
   );
 };

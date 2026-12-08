@@ -52,6 +52,12 @@ export interface ProjectItem {
   lastTool?: string; 
   isRaw?: boolean;
   fileExtension?: string;
+  /** Original file name, shown in the browser and metadata. */
+  fileName?: string;
+  /** 0–5 stars. */
+  rating?: number;
+  colorTag?: 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'pink' | 'purple';
+  pick?: 'pick' | 'reject';
   // Added saved property to fix type error in components/SavedGallery.tsx
   saved?: boolean;
 }

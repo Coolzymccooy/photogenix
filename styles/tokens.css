@@ -27,6 +27,19 @@
   --pg-danger: #B83232;
   --pg-danger-text: #F27979;
 
+  --pg-scrim: rgba(0, 0, 0, 0.6);
+  --pg-surround-mid: #4D4D4D;
+  --pg-surround-light: #B3B3B3;
+
+  /* Colour tags (library metadata, never chrome) */
+  --pg-tag-red: #D9534F;
+  --pg-tag-orange: #E0873A;
+  --pg-tag-yellow: #E5C43A;
+  --pg-tag-green: #5CC97B;
+  --pg-tag-blue: #4A8FE0;
+  --pg-tag-pink: #E07AB8;
+  --pg-tag-purple: #9B7AE0;
+
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;

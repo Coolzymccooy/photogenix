@@ -1,11 +1,17 @@
 @import "./styles/tokens.css";
+@import "./styles/studio.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  html, body {
+  /* Root stays 16px so Tailwind rem sizes mean what they say (spec §4). UI base size is set on body. */
+  html {
+    font-size: 16px;
+  }
+
+  body {
     background-color: var(--pg-ground);
     color: var(--pg-text);
     font-family: var(--font-sans);

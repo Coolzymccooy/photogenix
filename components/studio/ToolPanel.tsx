@@ -1,0 +1,212 @@
+/** Tool tabs + collapsible tools (spec §3, §6). Every tool in the catalog renders, built or planned. */
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Aperture,
+  Camera,
+  Crop,
+  Download,
+  FolderOpen,
+  Palette,
+  ScanFace,
+  Send,
+  SlidersHorizontal,
+  Sparkles,
+} from 'lucide-react';
+import type { EditRecipe } from '../../services/generated/EditRecipe';
+import type { HistogramData } from '../../services/generated/HistogramData';
+import type { AdjustmentGroupId } from '../../services/developPresets';
+import { getParam, withParam } from '../../services/controls/paramRegistry';
+import type { ProjectItem } from '../../types';
+import type { BrowserFilter } from '../../services/library';
+import { TABS, toolsForTab, type TabId, type ToolDef } from './toolCatalog';
+import { Tool } from './Tool';
+import { SliderRow } from './controls';
+import { CopyApplyBody, CropBody, HistogramBody, PresetsBody, RotationButtons } from './toolBodies';
+import { FiltersBody, FoldersBody, MetadataBody } from './libraryBodies';
+
+const TAB_ICONS: Record<TabId, React.ComponentType<{ size?: number }>> = {
+  library: FolderOpen,
+  tether: Camera,
+  shape: Crop,
+  style: Palette,
+  adjust: SlidersHorizontal,
+  retouch: ScanFace,
+  refine: Aperture,
+  generate: Sparkles,
+  export: Download,
+  deliver: Send,
+};
+
+const OPEN_KEY = 'pg.studio.openTools.v1';
+
+function initialOpen(): ReadonlySet<string> {
+  try {
+    const saved = localStorage.getItem(OPEN_KEY);
+    if (saved) return new Set(JSON.parse(saved) as string[]);
+  } catch {
+    /* fall through to defaults */
+  }
+  return new Set(toolsForAll().filter((t) => t.openByDefault).map((t) => t.id));
+}
+
+function toolsForAll(): readonly ToolDef[] {
+  return TABS.flatMap((t) => toolsForTab(t.id));
+}
+
+export interface ToolPanelProps {
+  tab: TabId;
+  onTabChange: (tab: TabId) => void;
+  recipe: EditRecipe;
+  histogram: HistogramData | null;
+  captureInfo: readonly string[];
+  sourceAspect: number | null;
+  currentItem: ProjectItem | null;
+  imageSize: { w: number; h: number } | null;
+  itemCount: number;
+  selectedCount: number;
+  hasCopied: boolean;
+  filter: BrowserFilter;
+  onFilterChange: (f: BrowserFilter) => void;
+  onChangeRecipe: (next: EditRecipe, commit: boolean) => void;
+  onCopy: () => void;
+  onApplyCopied: (groups: readonly AdjustmentGroupId[], toAll: boolean) => void;
+  onAddImage: () => void;
+  onAddFolder: () => void;
+  onAddVideo: () => void;
+  onOpenExport: () => void;
+  generateTools: React.ReactNode;
+}
+
+export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
+  const { tab, onTabChange, recipe, onChangeRecipe } = props;
+  const [open, setOpen] = useState<ReadonlySet<string>>(initialOpen);
+
+  useEffect(() => {
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...open]));
+  }, [open]);
+
+  const toggle = useCallback((id: string, solo: boolean) => {
+    setOpen((prev) => {
+      if (solo) return new Set(prev.has(id) ? [] : [id]);
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const resetParams = (ids: readonly string[]) => {
+    const next = ids.reduce((r, id) => {
+      const def = getParam(id);
+      return withParam(r, def, def.def);
+    }, recipe);
+    onChangeRecipe(next, true);
+  };
+
+  const body = (t: ToolDef): React.ReactNode => {
+    switch (t.kind) {
+      case 'sliders':
+        return (t.params ?? []).map((id) => {
+          const def = getParam(id);
+          return (
+            <SliderRow
+              key={id}
+              def={def}
+              value={recipe[def.key]}
+              onInput={(v) => onChangeRecipe(withParam(recipe, def, v), false)}
+              onCommit={(v) => onChangeRecipe(withParam(recipe, def, v), true)}
+            />
+          );
+        });
+      case 'rotation': {
+        const def = getParam('shape.rotation.angle');
+        return (
+          <>
+            <RotationButtons recipe={recipe} onChange={(r) => onChangeRecipe(r, true)} />
+            <SliderRow
+              def={def}
+              value={recipe[def.key]}
+              onInput={(v) => onChangeRecipe(withParam(recipe, def, v), false)}
+              onCommit={(v) => onChangeRecipe(withParam(recipe, def, v), true)}
+            />
+          </>
+        );
+      }
+      case 'histogram':
+        return <HistogramBody histogram={props.histogram} captureInfo={props.captureInfo} />;
+      case 'presets':
+        return <PresetsBody recipe={recipe} onApply={(r) => onChangeRecipe(r, true)} />;
+      case 'copy-apply':
+        return (
+          <CopyApplyBody hasCopied={props.hasCopied} selectedCount={props.selectedCount} onCopy={props.onCopy} onApply={props.onApplyCopied} />
+        );
+      case 'crop':
+        return <CropBody recipe={recipe} sourceAspect={props.sourceAspect} onChange={(r) => onChangeRecipe(r, true)} />;
+      case 'library-folders':
+        return <FoldersBody onAddImage={props.onAddImage} onAddFolder={props.onAddFolder} onAddVideo={props.onAddVideo} count={props.itemCount} />;
+      case 'library-filters':
+        return <FiltersBody filter={props.filter} onChange={props.onFilterChange} />;
+      case 'metadata':
+        return <MetadataBody item={props.currentItem} size={props.imageSize} />;
+      case 'generate':
+        return props.generateTools;
+      case 'export':
+        return (
+          <button type="button" className="pg-chip-btn is-primary w-full" disabled={!props.currentItem} onClick={props.onOpenExport} title="Export (⌘E)">
+            Export recipes…
+          </button>
+        );
+      default:
+        return null;
+    }
+  };
+
+  const activeTab = TABS.find((t) => t.id === tab) ?? TABS[4];
+  const tools = toolsForTab(tab);
+  const plannedCount = tools.filter((t) => t.kind === 'planned').length;
+
+  return (
+    <aside className="pg-panel" aria-label="Tools">
+      <div className="pg-tabs" role="tablist" aria-label="Tool tabs">
+        {TABS.map((t) => {
+          const Icon = TAB_ICONS[t.id];
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={t.id === tab}
+              aria-label={t.label}
+              title={`${t.label} (${t.shortcut})`}
+              className={`pg-tab ${t.id === tab ? 'is-active' : ''}`}
+              onClick={() => onTabChange(t.id)}
+            >
+              <Icon size={16} />
+            </button>
+          );
+        })}
+      </div>
+      <div className="pg-panel-title">
+        <span>{activeTab.label}</span>
+        {plannedCount > 0 && (
+          <span className="pg-tool-state" title={`${plannedCount} tools planned for later releases`}>
+            {tools.length - plannedCount} of {tools.length} ready
+          </span>
+        )}
+      </div>
+      <div className="pg-panel-scroll" role="tabpanel" aria-label={activeTab.label}>
+        {tools.map((t) => (
+          <Tool
+            key={t.id}
+            def={t}
+            open={open.has(t.id)}
+            onToggle={toggle}
+            onReset={t.params && t.params.length > 0 ? () => resetParams(t.params ?? []) : undefined}
+          >
+            {body(t)}
+          </Tool>
+        ))}
+      </div>
+    </aside>
+  );
+};
