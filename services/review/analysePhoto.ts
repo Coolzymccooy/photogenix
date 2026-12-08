@@ -1,11 +1,14 @@
 /**
  * Everything culling measures about one photo, in one decode: similarity hash (256 px), the sharpness of its
- * best-focused region and exposure (640 px), faces (1600 px, tiled) and the sharpness across the main face's eyes.
+ * best-focused region and exposure (640 px), faces (1600 px, tiled), the sharpness across the main face's eyes, and
+ * whether any face's eyes are shut.
  * Sharpness is brightness-independent.
  */
 import { dhash, normalisedSharpness, resizeGray, sharpestRegion, toGray } from '../catalog/imageAnalysis';
 import { eyeBand, focusPoint, mainFace, type Rect } from './faces';
 import { detectFaces } from './faceDetector';
+import { readEyes } from './blinkDetector';
+import { eyesClosed } from './eyes';
 import { exposureStats, type ReviewData } from './review';
 
 const DETECT_EDGE = 1600;
@@ -81,6 +84,13 @@ export async function analysePhoto(url: string): Promise<PhotoAnalysis> {
   });
   const main = faces ? mainFace(faces) : undefined;
   const faceSharpness = main ? bandSharpness(big, eyeBand(main)) : undefined;
+  const eyes = faces
+    ? await readEyes(big, faces).catch((err) => {
+        console.warn('[photogenix-eyes] eye check failed', err);
+        return null;
+      })
+    : null;
+  const checked = eyes?.filter((e) => e !== undefined) ?? [];
 
   return {
     dhash: dhash(small, sw, sh),
@@ -90,6 +100,7 @@ export async function analysePhoto(url: string): Promise<PhotoAnalysis> {
       ...(faces ? { faces: faces.length } : {}),
       ...(main ? { faceBox: main.box, focus: focusPoint(main) } : {}),
       ...(faceSharpness !== undefined ? { faceSharpness: round1(faceSharpness) } : {}),
+      ...(eyes ? { eyesChecked: checked.length, eyesClosed: checked.filter(eyesClosed).length } : {}),
     },
   };
 }

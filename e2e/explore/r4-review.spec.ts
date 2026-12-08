@@ -1,6 +1,8 @@
 /** Release 4 assisted review: faces, focus zoom to the eyes, blur and exposure issues, best of group, Pick best. */
 import { test, expect, type Page } from '@playwright/test';
-import { collectErrors, openFresh, r3shot } from './r3-helpers';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { collectErrors, dropFiles, openFresh, r3shot } from './r3-helpers';
 
 /** Drops the bride portrait plus blurred and over-brightened copies made in the page with canvas filters. */
 async function dropVariants(page: Page): Promise<void> {
@@ -77,6 +79,30 @@ test('r4 assisted review: faces, issues, best of group, pick best, focus on the 
   await expect(dlg.getByLabel('Cull counts')).toContainText('0 picks · 3 rejects');
   await expect(dlg.getByRole('button', { name: 'Pick best 0' })).toBeDisabled();
   await expect(dlg.locator('.pg-cull-badge')).toHaveCount(0);
+
+  e.dump();
+  expect(e.errs.filter((x) => !x.includes('XNNPACK'))).toEqual([]);
+});
+
+test('r4 assisted review: a portrait with shut eyes is flagged, its open-eyed twin is not', async ({ page }, info) => {
+  const e = collectErrors(page, info);
+  const closed = readFileSync(path.resolve(__dirname, '../fixtures/glasses-eyes-closed.jpg')).toString('base64');
+  await openFresh(page);
+  await dropFiles(page, [
+    { name: 'glasses-open.jpg', asset: 'portrait-glasses.jpg' },
+    { name: 'glasses-shut.jpg', base64: closed },
+  ]);
+  await expect(page.locator('.pg-cell')).toHaveCount(2, { timeout: 30_000 });
+
+  await page.getByRole('button', { name: /^Cull/ }).first().click();
+  const dlg = page.getByRole('dialog', { name: 'Cull' });
+  await expect(dlg.getByText(/^Analysing/)).toHaveCount(0, { timeout: 30_000 });
+
+  expect(await label(page, 'glasses-shut')).toContain('eyes closed');
+  expect(await label(page, 'glasses-open')).not.toContain('eyes closed');
+  await dlg.locator('.pg-cull-cell[aria-label^="glasses-shut"]').click();
+  expect(await footer(page)).toContain('Eyes closed');
+  await page.screenshot({ path: r3shot('r4-eyes-closed').replace('.png', '.jpg'), type: 'jpeg', quality: 70 });
 
   e.dump();
   expect(e.errs.filter((x) => !x.includes('XNNPACK'))).toEqual([]);

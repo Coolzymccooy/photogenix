@@ -12,6 +12,9 @@ export interface ReviewData {
   readonly focus?: Point;
   /** Laplacian variance across the main face's eyes. */
   readonly faceSharpness?: number;
+  /** Faces big enough for an eye check, and how many of them had both eyes shut (undefined when the model could not run). */
+  readonly eyesChecked?: number;
+  readonly eyesClosed?: number;
   /** Share of pixels at the top of the range (0–1). */
   readonly highlightClip: number;
   /** Share of pixels at the bottom of the range (0–1). */
@@ -20,11 +23,12 @@ export interface ReviewData {
   readonly meanLuma: number;
 }
 
-export type ReviewIssue = 'blurry' | 'soft-face' | 'overexposed' | 'underexposed';
+export type ReviewIssue = 'blurry' | 'soft-face' | 'eyes-closed' | 'overexposed' | 'underexposed';
 
 export const ISSUE_LABELS: Readonly<Record<ReviewIssue, string>> = Object.freeze({
   blurry: 'Blurry',
   'soft-face': 'Face soft',
+  'eyes-closed': 'Eyes closed',
   overexposed: 'Too bright',
   underexposed: 'Too dark',
 });
@@ -102,6 +106,7 @@ export function reviewIssues(item: Reviewable, ctx?: GroupContext): readonly Rev
     out.push('blurry');
   }
   if (r) {
+    if ((r.eyesClosed ?? 0) > 0) out.push('eyes-closed');
     if (r.highlightClip > t.highlightClip || r.meanLuma > t.brightMean) out.push('overexposed');
     if (r.shadowClip > t.shadowClip || r.meanLuma < t.darkMean) out.push('underexposed');
   }
