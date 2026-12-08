@@ -30,6 +30,7 @@ import { useStudioKeys } from './hooks/useStudioKeys';
 import { useControlSurfaces } from './hooks/useControlSurfaces';
 import { getParam, nudgeParam, setParamNormalized, formatParam, withParam } from './services/controls/paramRegistry';
 import { neutralWhiteBalance } from './services/controls/whiteBalancePicker';
+import { displayToSource } from './services/controls/geometry';
 import type { SurfaceEvent } from './services/controls/surfaceMapping';
 import {
   DEFAULT_FILTER,
@@ -1127,10 +1128,13 @@ const App: React.FC = () => {
 
   const handleViewerPick = useCallback(
     async (fx: number, fy: number) => {
-      if (!currentItem) return;
+      const sourceUrl = activeBaseUrlForDevelop;
+      if (!currentItem || !sourceUrl) return;
       try {
-        const src = await loadPixels(currentItem.originalUrl);
-        const wb = neutralWhiteBalance(readPixel(src, fx, fy));
+        // The click is on the transformed preview; sample the same spot in the untransformed active source.
+        const at = displayToSource(currentRecipe, { x: fx, y: fy });
+        const src = await loadPixels(sourceUrl);
+        const wb = neutralWhiteBalance(readPixel(src, at.x, at.y));
         if (!wb) {
           setStatusError('Pick a mid-tone grey, not black or white');
           return;
@@ -1142,7 +1146,7 @@ const App: React.FC = () => {
         setStatusError('Could not read that pixel');
       }
     },
-    [currentItem, currentRecipe, updateCurrentRecipe],
+    [currentItem, currentRecipe, updateCurrentRecipe, activeBaseUrlForDevelop],
   );
 
   const hasVariants = Boolean(currentItem?.variants && currentItem.variants.length > 0);

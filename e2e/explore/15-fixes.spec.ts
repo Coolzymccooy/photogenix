@@ -125,3 +125,61 @@ test('⌘K does nothing with no photo; prompt input is focused when opened', asy
   await page.keyboard.press('Escape');
   await expect(page.getByLabel('Natural-language edit bar')).toHaveCount(0);
 });
+
+// Codex review on PR #10
+test('pan survives an adjustment while zoomed', async ({ page }) => {
+  await openApp(page);
+  await importPhotos(page);
+  await page.locator('.pg-viewer-bar.is-bottom').click();
+  await page.keyboard.press('Meta+=');
+  await page.keyboard.press('Meta+=');
+  const stage = (await page.getByTestId('viewer-stage').boundingBox())!;
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + stage.width / 2 + 150, stage.y + stage.height / 2 + 80, { steps: 5 });
+  await page.mouse.up();
+  const left = async () => (await page.locator('img[alt="Edited photo"]').boundingBox())!.x;
+  const before = await left();
+  const field = page.getByLabel('Exposure exposure value');
+  await field.fill('0.5');
+  await field.press('Enter');
+  await page.waitForTimeout(1500);
+  expect(Math.abs((await left()) - before)).toBeLessThan(2);
+});
+
+test('crop drawn in side-by-side mode matches the box', async ({ page }) => {
+  await openApp(page);
+  await importPhotos(page);
+  await page.getByRole('button', { name: 'Side', exact: true }).click();
+  await page.keyboard.press('c');
+  const img = (await page.locator('img[alt="Edited photo"]').boundingBox())!;
+  await page.mouse.move(img.x + img.width * 0.2, img.y + img.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(img.x + img.width * 0.6, img.y + img.height * 0.6, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await page.locator('img[alt="Edited photo"]').evaluate((i: HTMLImageElement) => i.naturalWidth))).toBeLessThan(700);
+  const w = await page.locator('img[alt="Edited photo"]').evaluate((i: HTMLImageElement) => i.naturalWidth);
+  // 40 % of a ~1200 px wide preview, not stretched to the right edge (which would be 80 %).
+  expect(w).toBeGreaterThan(380);
+  expect(w).toBeLessThan(600);
+});
+
+test('white balance pick maps through a horizontal flip', async ({ page }) => {
+  await openApp(page);
+  await importPhotos(page, ['portrait-glasses.jpg']);
+  const pickAt = async (fx: number) => {
+    const img = (await page.locator('img[alt="Edited photo"]').boundingBox())!;
+    await page.keyboard.press('w');
+    await page.mouse.click(img.x + img.width * fx, img.y + img.height * 0.2);
+    await gotoTab(page, 'Adjust');
+    await page.waitForTimeout(400);
+    return Number(await page.getByLabel('White balance kelvin value').inputValue());
+  };
+  const plain = await pickAt(0.1);
+  await page.keyboard.press('Meta+r');
+  await gotoTab(page, 'Shape');
+  await page.getByRole('button', { name: 'Flip horizontal' }).click();
+  await page.waitForTimeout(1500);
+  const flipped = await pickAt(0.9);
+  expect(Math.abs(flipped - plain)).toBeLessThanOrEqual(20);
+});

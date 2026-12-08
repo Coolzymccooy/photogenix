@@ -14,6 +14,7 @@ import { DEFAULT_FILTER, matchesFilter, setColorTag, setPick, setRating } from '
 import { TABS, TOOLS, toolsForTab } from '../components/studio/toolCatalog';
 import { CURSOR_TOOLS, cursorToolForKey } from '../components/studio/cursorTools';
 import { lineTilt } from '../components/studio/Viewer';
+import { displayToSource, sourceToDisplay } from '../services/controls/geometry';
 import { createDefaultRecipe } from '../services/variantManager';
 import type { ProjectItem } from '../types';
 
@@ -170,5 +171,36 @@ describe('straighten line tilt', () => {
     expect(lineTilt(100, -10)).toBeCloseTo(-5.71, 1);
     expect(lineTilt(10, 100)).toBeCloseTo(-5.71, 1);
     expect(lineTilt(0, 100)).toBeCloseTo(0, 5);
+  });
+});
+
+describe('display ↔ source geometry', () => {
+  const base = { flip_h: false, flip_v: false, rotate_90_steps: 0, crop_x: 0, crop_y: 0, crop_w: 1, crop_h: 1 };
+  const cases = [
+    base,
+    { ...base, rotate_90_steps: 1 },
+    { ...base, rotate_90_steps: 2, flip_h: true },
+    { ...base, rotate_90_steps: 3, flip_v: true, crop_x: 0.1, crop_y: 0.2, crop_w: 0.5, crop_h: 0.6 },
+    { ...base, flip_h: true, flip_v: true, crop_x: 0.25, crop_y: 0.25, crop_w: 0.5, crop_h: 0.5 },
+  ];
+  it('round-trips through every orientation and crop', () => {
+    for (const g of cases) {
+      for (const p of [{ x: 0.2, y: 0.7 }, { x: 0.9, y: 0.1 }, { x: 0.5, y: 0.5 }]) {
+        const back = sourceToDisplay(g, displayToSource(g, p));
+        expect(back.x).toBeCloseTo(p.x, 6);
+        expect(back.y).toBeCloseTo(p.y, 6);
+      }
+    }
+  });
+  it('matches the engine for a quarter turn clockwise', () => {
+    // Engine step 1: dest = (H-1-sy, sx) → the source's top-left corner lands top-right.
+    const g = { ...base, rotate_90_steps: 1 };
+    const d = sourceToDisplay(g, { x: 0, y: 0 });
+    expect(d).toEqual({ x: 1, y: 0 });
+    expect(displayToSource(g, { x: 1, y: 0 })).toEqual({ x: 0, y: 0 });
+  });
+  it('maps a crop back into the source', () => {
+    const g = { ...base, crop_x: 0.5, crop_y: 0, crop_w: 0.5, crop_h: 1 };
+    expect(displayToSource(g, { x: 0, y: 0.5 })).toEqual({ x: 0.5, y: 0.5 });
   });
 });

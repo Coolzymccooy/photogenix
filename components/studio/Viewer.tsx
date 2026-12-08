@@ -115,7 +115,8 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
     };
   }, [afterUrl, showClipping]);
 
-  useEffect(() => setPan({ x: 0, y: 0 }), [p.zoom === 'fit', afterUrl]);
+  // Re-centre when fitting or when a different photo loads; preview re-renders while editing keep the pan.
+  useEffect(() => setPan({ x: 0, y: 0 }), [p.zoom === 'fit', p.beforeUrl]);
 
   const pad = 16;
   const sideBySide = p.compare === 'side';
@@ -228,7 +229,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
   const toImageClamped = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect || dispW === 0) return null;
-    const fx = (clientX - rect.left - left) / dispW;
+    const fx = (clientX - rect.left - left - (sideBySide ? boxW : 0)) / dispW;
     const fy = (clientY - rect.top - top) / dispH;
     return { fx: Math.min(1, Math.max(0, fx)), fy: Math.min(1, Math.max(0, fy)) };
   };
