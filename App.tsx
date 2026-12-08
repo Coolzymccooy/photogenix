@@ -101,7 +101,7 @@ async function runWithLimit<T, R>(
 }
 
 const App: React.FC = () => {
-  const [viewState, setViewState] = useState<ViewState>('landing');
+  const [viewState, setViewState] = useState<ViewState>('app');
   const [user, setUser] = useState<UserProfile | null>(AuthService.getCurrentUser());
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [items, setItems] = useState<ProjectItem[]>([]);
