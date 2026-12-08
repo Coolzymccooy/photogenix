@@ -18,6 +18,8 @@ interface BrowserProps {
   onRemove: (id: string) => void;
   onAdd: () => void;
   inTrash?: boolean;
+  /** Everything in the trash, whatever the filter shows. */
+  trashCount?: number;
   /** Permanently deletes everything in the trash (two clicks). */
   onEmptyTrash?: () => void;
 }
@@ -64,7 +66,7 @@ const Stars: React.FC<{ rating: number; onRate: (r: number) => void }> = ({ rati
   </span>
 );
 
-export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, filter, onFilterChange, onSelect, onRate, onRemove, onAdd, inTrash = false, onEmptyTrash }) => {
+export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, filter, onFilterChange, onSelect, onRate, onRemove, onAdd, inTrash = false, trashCount = 0, onEmptyTrash }) => {
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const currentIndex = visible.findIndex((i) => i.id === selectedIds[0]);
   const [searching, setSearching] = useState(false);
@@ -84,7 +86,7 @@ export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, f
           <Plus size={15} />
         </IconButton>
       </div>
-      {inTrash && visible.length > 0 && onEmptyTrash && (
+      {inTrash && trashCount > 0 && onEmptyTrash && (
         <div className="px-1.5 pt-1.5">
           <button
             type="button"
@@ -100,7 +102,7 @@ export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, f
             onBlur={() => setConfirmEmpty(false)}
             title="Deletes these photos and their edits permanently"
           >
-            {confirmEmpty ? `Delete ${visible.length} forever` : 'Empty trash'}
+            {confirmEmpty ? `Delete ${trashCount} forever` : 'Empty trash'}
           </button>
         </div>
       )}

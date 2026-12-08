@@ -64,7 +64,13 @@ test('viewer: compare, zoom, pan, readout, clipping, grid, surround', async ({ p
   await page.mouse.up();
   const ib1 = (await img.boundingBox())!;
   console.log('OBS pan moved', ib1.x - ib0.x, ib1.y - ib0.y);
-  expect.soft(Math.abs(ib1.x - ib0.x)).toBeGreaterThan(50);
+  // Pan is clamped to the image edges (2026-12-08): it moves, but the image never leaves the frame.
+  expect.soft(Math.abs(ib1.x - ib0.x)).toBeGreaterThan(0);
+  const stageBox = (await page.getByTestId('viewer-stage').boundingBox())!;
+  if (ib1.width > stageBox.width) {
+    expect.soft(ib1.x).toBeLessThanOrEqual(stageBox.x + 1);
+    expect.soft(ib1.x + ib1.width).toBeGreaterThanOrEqual(stageBox.x + stageBox.width - 1);
+  }
   await page.screenshot({ path: shot('04-zoom100-panned') });
   // ⌘-wheel
   await page.keyboard.press(' ');

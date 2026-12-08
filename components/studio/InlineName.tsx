@@ -17,7 +17,14 @@ export const InlineName: React.FC<InlineNameProps> = ({ label, placeholder, onSa
   const [value, setValue] = useState(initial);
   if (!editing) {
     return trigger ? (
-      <span onClick={() => setEditing(true)}>{trigger}</span>
+      <span
+        onClick={() => {
+          setValue(initial);
+          setEditing(true);
+        }}
+      >
+        {trigger}
+      </span>
     ) : (
       <IconButton label={label} onClick={() => { setValue(initial); setEditing(true); }}>
         <Plus size={14} />

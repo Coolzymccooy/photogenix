@@ -31,8 +31,9 @@ export function cameraName(item: ProjectItem): string | undefined {
   const e = item.exif;
   if (!e?.cameraModel) return undefined;
   const make = e.cameraMake ?? '';
-  // Many models already start with the make ("Canon EOS R5").
-  return e.cameraModel.toLowerCase().startsWith(make.toLowerCase()) ? e.cameraModel : `${make} ${e.cameraModel}`.trim();
+  // Many models already carry the brand: "Canon EOS R5" (make "Canon"), "NIKON Z 9" (make "NIKON CORPORATION").
+  const brand = make.split(/\s+/)[0]?.toLowerCase() ?? '';
+  return brand && e.cameraModel.toLowerCase().startsWith(brand) ? e.cameraModel : `${make} ${e.cameraModel}`.trim();
 }
 
 export const DEFAULT_FILTER: BrowserFilter = Object.freeze({ minRating: 0, pick: 'all', tags: [], search: '' });

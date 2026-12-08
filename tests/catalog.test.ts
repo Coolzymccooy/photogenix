@@ -218,3 +218,18 @@ describe('catalog', () => {
     expect(matchesFilter(it2, { ...DEFAULT_FILTER, keyword: 'dress' })).toBe(false);
   });
 });
+
+describe('Release 3 review fixes', () => {
+  it('camera name drops a repeated brand (Nikon, Canon) but keeps a missing one', async () => {
+    const { cameraName } = await import('../services/library');
+    expect(cameraName(item('a', { exif: { cameraMake: 'NIKON CORPORATION', cameraModel: 'NIKON Z 9' } }))).toBe('NIKON Z 9');
+    expect(cameraName(item('b', { exif: { cameraMake: 'Canon', cameraModel: 'Canon EOS R5' } }))).toBe('Canon EOS R5');
+    expect(cameraName(item('c', { exif: { cameraMake: 'SONY', cameraModel: 'ILCE-7M4' } }))).toBe('SONY ILCE-7M4');
+  });
+
+  it('permanently deleted photos leave every album', async () => {
+    const { forgetItems } = await import('../services/catalog/catalog');
+    const c = addAlbum(defaultCatalog(), 'Keepers', ['a', 'b']);
+    expect(forgetItems(c, ['b']).collections[0].itemIds).toEqual(['a']);
+  });
+});

@@ -84,8 +84,8 @@
 .pg-list-main { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 100%; padding: 0 4px; font-size: var(--pg-fs-xs); color: var(--pg-text-2); text-align: left; }
 .pg-list-row:hover .pg-list-main, .pg-list-row.is-active .pg-list-main { color: var(--pg-text); }
 .pg-list-count { margin-left: auto; padding-left: 6px; font-size: var(--pg-fs-xs); color: var(--pg-text-3); font-variant-numeric: tabular-nums; }
-.pg-keyword { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 0 0 6px; font-size: var(--pg-fs-xs); background: var(--pg-sunken); border: 1px solid var(--pg-hairline); border-radius: 2px; }
-.pg-keyword button { width: 24px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: var(--pg-text-3); }
+.pg-keyword { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 0 0 6px; font-size: var(--pg-fs-xs); background: var(--pg-sunken); border: 1px solid var(--pg-hairline); border-radius: 2px; }
+.pg-keyword button { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; color: var(--pg-text-3); }
 .pg-keyword button:hover { color: var(--pg-text); }
 
 /* ---- generic dense bits ---- */

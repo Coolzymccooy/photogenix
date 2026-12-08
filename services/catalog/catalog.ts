@@ -71,6 +71,12 @@ export function removeFromAlbum(c: CatalogState, albumId: string, itemIds: reado
   };
 }
 
+/** Drops permanently deleted photos from every album. */
+export function forgetItems(c: CatalogState, ids: readonly string[]): CatalogState {
+  const drop = new Set(ids);
+  return { ...c, collections: c.collections.map((col) => (col.itemIds ? { ...col, itemIds: col.itemIds.filter((id) => !drop.has(id)) } : col)) };
+}
+
 export function removeCollection(c: CatalogState, id: string): CatalogState {
   return { ...c, collections: c.collections.filter((col) => col.id !== id) };
 }

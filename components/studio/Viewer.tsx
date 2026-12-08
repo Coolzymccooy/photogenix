@@ -141,8 +141,15 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
   const scale = p.zoom === 'fit' ? fit : p.zoom;
   const dispW = natural ? natural.w * scale : 0;
   const dispH = natural ? natural.h * scale : 0;
-  const left = (boxW - dispW) / 2 + (sideBySide ? 0 : pan.x);
-  const top = (stage.h - dispH) / 2 + (sideBySide ? 0 : pan.y);
+  // Pan never lets the image edge leave the frame (and is ignored when the image fits on that axis).
+  const clampPan = (v: number, disp: number, box: number) => {
+    const slack = Math.max(0, (disp - box) / 2);
+    return Math.min(slack, Math.max(-slack, v));
+  };
+  const panX = sideBySide ? 0 : clampPan(pan.x, dispW, boxW);
+  const panY = sideBySide ? 0 : clampPan(pan.y, dispH, stage.h);
+  const left = (boxW - dispW) / 2 + panX;
+  const top = (stage.h - dispH) / 2 + panY;
 
   const toImage = useCallback(
     (clientX: number, clientY: number) => {
@@ -204,7 +211,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
       drag.current = { kind: 'split', x: e.clientX, y: e.clientY, px: 0, py: 0, fx: 0, fy: 0 };
       setSplit(pt.fx * 100);
     } else if (zoomed || p.panEnabled) {
-      drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, px: pan.x, py: pan.y, fx: 0, fy: 0 };
+      drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, px: panX, py: panY, fx: 0, fy: 0 };
     }
   };
 
@@ -273,7 +280,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
     if (e.ctrlKey || e.metaKey) {
       stepZoom(e.deltaY < 0 ? 1 : -1);
     } else if (p.zoom !== 'fit') {
-      setPan((prev) => ({ x: prev.x - e.deltaX, y: prev.y - e.deltaY }));
+      setPan({ x: clampPan(panX - e.deltaX, dispW, boxW), y: clampPan(panY - e.deltaY, dispH, stage.h) });
     }
   };
 

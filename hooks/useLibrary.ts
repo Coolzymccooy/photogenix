@@ -10,6 +10,7 @@ import {
   addProject,
   addSmartAlbum,
   addToAlbum,
+  forgetItems as forgetCollectionItems,
   applyDescriptive,
   inCollection,
   inProject,
@@ -51,6 +52,8 @@ export interface LibraryState {
   addSelectionToAlbum: (albumId: string) => void;
   removeSelectionFromAlbum: (albumId: string) => void;
   deleteCollection: (id: string) => void;
+  /** Call after photos are permanently deleted. */
+  forgetItems: (ids: readonly string[]) => void;
   addKeywordsToSelection: (words: readonly string[]) => void;
   removeKeywordFromSelection: (word: string) => void;
   editSelection: (patch: DescriptiveMetadata) => void;
@@ -138,6 +141,7 @@ export function useLibraryState({ items, setItems, selectedIds }: Args): Library
     addSelectionToAlbum: (albumId) => setCatalog((c) => addToAlbum(c, albumId, selectedIds)),
     removeSelectionFromAlbum: (albumId) => setCatalog((c) => removeFromAlbum(c, albumId, selectedIds)),
     deleteCollection: (id) => setCatalog((c) => removeCollection(c, id)),
+    forgetItems: (ids) => setCatalog((c) => forgetCollectionItems(c, ids)),
     addKeywordsToSelection: (words) => updateSelected((p) => addKeywords(p, words)),
     removeKeywordFromSelection: (word) => updateSelected((p) => removeKeyword(p, word)),
     editSelection: (patch) => updateSelected((p) => applyDescriptive(p, patch)),

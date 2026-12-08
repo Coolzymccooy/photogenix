@@ -1051,10 +1051,22 @@ const App: React.FC = () => {
     }
   }, [lib.selected]);
 
-  // When a filter hides the photo being edited, move to the first photo still shown.
+  // When a filter hides the photo being edited (e.g. flagging it under "Unflagged"), move on to the photo that came
+  // after it, so culling continues in order; fall back to the one before it.
+  const prevVisibleRef = useRef<readonly ProjectItem[]>([]);
   useEffect(() => {
-    if (visibleItems.length === 0 || visibleItems.some((i) => i.id === selectedIds[0])) return;
-    setSelectedIds([visibleItems[0].id]);
+    const prev = prevVisibleRef.current;
+    prevVisibleRef.current = visibleItems;
+    if (visibleItems.length === 0) {
+      if (selectedIds.length > 0) setSelectedIds([]);
+      return;
+    }
+    if (visibleItems.some((i) => i.id === selectedIds[0])) return;
+    const shown = new Set(visibleItems.map((i) => i.id));
+    const at = prev.findIndex((i) => i.id === selectedIds[0]);
+    const after = at >= 0 ? prev.slice(at + 1).find((i) => shown.has(i.id)) : undefined;
+    const before = at >= 0 ? [...prev.slice(0, at)].reverse().find((i) => shown.has(i.id)) : undefined;
+    setSelectedIds([(after ?? before ?? visibleItems[0]).id]);
   }, [visibleItems, selectedIds]);
 
   const updateItem = useCallback((id: string, fn: (p: ProjectItem) => ProjectItem) => {
@@ -1304,7 +1316,14 @@ const App: React.FC = () => {
     exportMeta: { value: exportMeta, onChange: setExportMeta },
   };
 
-  const emptyState = (
+  const emptyState = lib.projectItems.some((i) => !i.trashedAt) ? (
+    <div className="flex flex-col items-center gap-2">
+      <span className="pg-caption text-pg-text-2">No matches</span>
+      <button type="button" className="pg-chip-btn" onClick={() => lib.setFilter({ minRating: 0, pick: 'all', tags: [], search: '' })}>
+        Clear filters
+      </button>
+    </div>
+  ) : (
     <button
       type="button"
       className="flex flex-col items-center gap-2 px-12 py-10 border border-dashed border-line-strong rounded-md bg-pane hover:bg-elevated"
@@ -1500,7 +1519,7 @@ const App: React.FC = () => {
         </main>
         {showBrowser && !focusView && (
           <Browser
-            items={lib.projectItems.filter((i) => !i.trashedAt)}
+            items={lib.projectItems.filter((i) => (lib.scope.kind === 'trash' ? Boolean(i.trashedAt) : !i.trashedAt))}
             visible={visibleItems}
             selectedIds={selectedIds}
             filter={lib.filter}
@@ -1510,7 +1529,12 @@ const App: React.FC = () => {
             onRemove={(id) => updateItem(id, (p) => (p.trashedAt ? { ...p, trashedAt: undefined } : { ...p, trashedAt: Date.now() }))}
             onAdd={() => handleAddFile('image')}
             inTrash={lib.scope.kind === 'trash'}
-            onEmptyTrash={() => lib.visible.forEach((i) => removeItem(i.id))}
+            trashCount={lib.projectItems.filter((i) => i.trashedAt).length}
+            onEmptyTrash={() => {
+              const ids = lib.projectItems.filter((i) => i.trashedAt).map((i) => i.id);
+              ids.forEach(removeItem);
+              lib.forgetItems(ids);
+            }}
           />
         )}
       </div>

@@ -76,7 +76,7 @@ export const CullView: React.FC<CullViewProps> = (p) => {
 
   return (
     <div className="pg-cull" role="dialog" aria-modal="true" aria-label="Cull">
-      <header className="pg-cull-head">
+      <div className="pg-cull-head">
         <span className="pg-cull-title">Cull</span>
         <Segmented<Mode>
           label="Grouping"
@@ -98,7 +98,7 @@ export const CullView: React.FC<CullViewProps> = (p) => {
         <button type="button" className="pg-chip-btn" onClick={p.onClose} title="Back to the studio (Esc)">
           Done
         </button>
-      </header>
+      </div>
       <div className="pg-cull-body">
         <ol className="pg-cull-groups" aria-label="Similarity groups">
           {groups.map((g, gi) => (

@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { FolderOpen, Images, Sparkles, Trash2, X } from 'lucide-react';
 import { useLibrary } from '../../hooks/useLibrary';
 import { cameraName, COLOR_TAGS, DEFAULT_FILTER, isFilterActive, type ColorTag } from '../../services/library';
-import { keywordCounts } from '../../services/catalog/catalog';
+import { inCollection, keywordCounts } from '../../services/catalog/catalog';
 import { SORT_ORDERS, type SortKey } from '../../services/catalog/sort';
 import { captureLine } from '../../services/catalog/exif';
 import { IconButton, Segmented } from './controls';
@@ -63,7 +63,7 @@ export const CollectionsBody: React.FC = () => {
       <Row label="All photos" count={live.length} active={lib.scope.kind === 'all'} onClick={() => lib.setScope({ kind: 'all' })} icon={<Images size={13} />} />
       {cols.map((c) => {
         const active = lib.scope.kind === 'collection' && lib.scope.id === c.id;
-        const count = c.kind === 'album' ? (c.itemIds ?? []).length : undefined;
+        const count = live.filter((i) => inCollection(i, c)).length;
         return (
           <Row
             key={c.id}
@@ -140,7 +140,7 @@ export const FiltersBody: React.FC = () => {
             </option>
           ))}
         </select>
-        <button type="button" className="pg-chip-btn" aria-pressed={sort.descending} onClick={() => setSort(sort.key, !sort.descending)} title="Reverse order">
+        <button type="button" className="pg-chip-btn" aria-label="Reverse order" aria-pressed={sort.descending} onClick={() => setSort(sort.key, !sort.descending)} title="Reverse order">
           {sort.descending ? '↓' : '↑'}
         </button>
       </div>
