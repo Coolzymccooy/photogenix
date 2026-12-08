@@ -21,6 +21,7 @@ import { ToolPanel } from './components/studio/ToolPanel';
 import { Browser } from './components/studio/Browser';
 import { Viewer, type CompareMode, type ZoomLevel } from './components/studio/Viewer';
 import { SurfacesDialog } from './components/studio/SurfacesDialog';
+import { ResizeHandle } from './components/studio/ResizeHandle';
 import { announceValue } from './components/studio/controls';
 import { CURSOR_TOOLS, type CursorToolId } from './components/studio/cursorTools';
 import { TABS, type TabId } from './components/studio/toolCatalog';
@@ -172,6 +173,17 @@ const App: React.FC = () => {
   const [filter, setFilter] = useState<BrowserFilter>(DEFAULT_FILTER);
   const [imageSize, setImageSize] = useState<{ w: number; h: number } | null>(null);
   const [isSurfacesOpen, setIsSurfacesOpen] = useState(false);
+  const [layout, setLayout] = useState<{ panel: number; browser: number }>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('pg.studio.layout.v1') ?? 'null') as { panel?: number; browser?: number } | null;
+      return { panel: saved?.panel ?? 320, browser: saved?.browser ?? 168 };
+    } catch {
+      return { panel: 320, browser: 168 };
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('pg.studio.layout.v1', JSON.stringify(layout));
+  }, [layout]);
   const [showExposureWarning, setShowExposureWarning] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
   const [copiedRecipe, setCopiedRecipe] = useState<EditRecipe | null>(null);
@@ -1105,7 +1117,13 @@ const App: React.FC = () => {
   }
 
   return (
-    <div className="pg-shell" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
+    <div
+      className="pg-shell"
+      style={{ '--pg-panel-w': `${layout.panel}px`, '--pg-browser-w': `${layout.browser}px` } as React.CSSProperties}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <Toolbar
         cursorTool={cursorTool}
         onCursorTool={selectCursorTool}
@@ -1151,6 +1169,15 @@ const App: React.FC = () => {
           onOpenExport={() => setIsExportOpen(true)}
           generateTools={generateTools}
         />
+        <ResizeHandle
+          label="Tool panel width"
+          value={layout.panel}
+          min={280}
+          max={440}
+          defaultValue={320}
+          direction={1}
+          onChange={(panel) => setLayout((l) => ({ ...l, panel }))}
+        />
         <div className="flex flex-col flex-1 min-w-0 relative">
           {statusError && (
             <div role="alert" className="pg-viewer-bar is-top text-danger-text">
@@ -1194,6 +1221,15 @@ const App: React.FC = () => {
           />
           <HelpCorner isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
         </div>
+        <ResizeHandle
+          label="Browser width"
+          value={layout.browser}
+          min={120}
+          max={360}
+          defaultValue={168}
+          direction={-1}
+          onChange={(browser) => setLayout((l) => ({ ...l, browser }))}
+        />
         <Browser
           items={items}
           visible={visibleItems}
