@@ -111,8 +111,8 @@ export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, f
           <input
             autoFocus
             type="search"
-            aria-label="Search file names"
-            placeholder="File name"
+            aria-label="Search photos"
+            placeholder="Bride laughing outside"
             className="pg-select w-full"
             value={filter.search}
             onChange={(e) => onFilterChange({ ...filter, search: e.target.value })}

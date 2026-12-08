@@ -29,6 +29,7 @@ import { applyPortable, toPortable, DEFAULT_PROJECT_ID } from './services/catalo
 import { readImportMetadata, readSidecars, baseKey, isSidecar, pairKey } from './services/catalog/importMetadata';
 import { routeHotFolderFiles } from './services/catalog/hotFolderPairing';
 import { analysePhoto } from './services/review/analysePhoto';
+import { useDescribe } from './hooks/useDescribe';
 import { buildXmpSidecar, sidecarNameFor } from './services/catalog/xmp';
 import { captureLine } from './services/catalog/exif';
 import { indexByFileName, matchPhoto, readLightroomCatalog } from './services/catalog/lrcat';
@@ -1333,6 +1334,7 @@ const App: React.FC = () => {
       ].filter(Boolean)
     : ['No photo'];
   const captureInfo = currentItem ? captureLine(currentItem.exif).slice(0, 3) : [];
+  const describe = useDescribe(lib.selected.length > 1 ? lib.selected : lib.projectItems.filter((i) => !i.trashedAt), setItems);
   const r3Props: R3Props = {
     onAddImage: () => handleAddFile('image'),
     onAddFolder: handleAddFolder,
@@ -1343,6 +1345,7 @@ const App: React.FC = () => {
     grid: { type: gridType, onType: setGridType, shown: showGrid, onShown: setShowGrid },
     navigator: { imageUrl: afterUrl, view: viewRect, onCenter: (fx, fy) => viewerRef.current?.centerOn(fx, fy) },
     exportMeta: { value: exportMeta, onChange: setExportMeta },
+    describe,
   };
 
   const emptyState = lib.projectItems.some((i) => !i.trashedAt) ? (

@@ -168,3 +168,6 @@
 .pg-cull-issues { position: absolute; top: 4px; right: 4px; display: flex; gap: 2px; }
 .pg-cull-issue { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 2px; background: var(--pg-ground); color: var(--pg-warn); }
 .pg-cull-issue-list { color: var(--pg-warn); }
+.pg-info { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--pg-text-3); cursor: help; border-radius: 2px; }
+.pg-info:hover { color: var(--pg-text-2); }
+.pg-info:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: -2px; }

@@ -73,6 +73,8 @@ export interface ProjectItem {
   sharpness?: number;
   /** Release 4 assisted review: exposure, faces and face focus (services/review/review.ts). */
   review?: import('./services/review/review').ReviewData;
+  /** Release 4 plain-language search: Gemini's one-sentence description and search tags. */
+  aiDescription?: { readonly text: string; readonly tags: readonly string[] };
   /** Set when moved to the trash; restore clears it. */
   trashedAt?: number;
   // Added saved property to fix type error in components/SavedGallery.tsx

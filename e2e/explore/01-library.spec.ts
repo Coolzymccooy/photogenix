@@ -97,8 +97,8 @@ test('browser: import, names, selection, keys, filters', async ({ page }, info) 
   await expect.soft(cells).toHaveCount(3);
 
   // Search
-  await page.getByRole('button', { name: 'Search' }).click();
-  await page.getByRole('searchbox', { name: 'Search file names' }).fill('bride');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search photos' }).fill('bride');
   await expect.soft(cells).toHaveCount(1);
   await page.getByRole('button', { name: 'Clear search' }).click();
   await expect.soft(cells).toHaveCount(3);

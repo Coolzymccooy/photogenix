@@ -92,7 +92,7 @@ function authHeaders(): Record<string, string> {
   return headers;
 }
 
-async function postJson<T>(path: string, body: any): Promise<T> {
+export async function postJson<T>(path: string, body: any): Promise<T> {
   const r = await fetch(apiUrl(path), {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },

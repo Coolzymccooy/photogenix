@@ -22,7 +22,7 @@ import { Tool } from './Tool';
 import { SliderRow } from './controls';
 import { CopyApplyBody, CropBody, HistogramBody, PresetsBody, RotationButtons } from './toolBodies';
 import { CollectionsBody, FiltersBody, KeywordsBody, MetadataBody, ProjectsBody } from './libraryTools';
-import { ExportMetadataBody, GridBody, HotFolderBody, ImportBody, NavigatorBody, type R3Props } from './r3Bodies';
+import { ExportMetadataBody, GridBody, HotFolderBody, ImportBody, NavigatorBody, SmartSearchBody, type R3Props } from './r3Bodies';
 
 const TAB_ICONS: Record<TabId, React.ComponentType<{ size?: number }>> = {
   library: FolderOpen,
@@ -155,6 +155,8 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
         return <MetadataBody size={props.imageSize} onExportXmp={props.onExportXmp} />;
       case 'hot-folder':
         return <HotFolderBody p={props.r3} />;
+      case 'smart-search':
+        return <SmartSearchBody p={props.r3} />;
       case 'grid':
         return <GridBody p={props.r3} />;
       case 'navigator':

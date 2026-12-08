@@ -96,7 +96,7 @@ in Layers, face retouch in Retouch, AI denoise in Refine); only tools that gener
 
 | Tab | Tools (in order) |
 |---|---|
-| Library | Projects, Import (photos, folder with XMP sidecars, Lightroom catalog), Collections and albums (albums, smart albums, trash), Filter and sort (rating, pick, colour, keyword, camera, lens; 16 orders), Keywords, Metadata (EXIF, IPTC, batch edit, XMP export), Hot folder, People |
+| Library | Projects, Import (photos, folder with XMP sidecars, Lightroom catalog), Collections and albums (albums, smart albums, trash), Filter and sort (rating, pick, colour, keyword, camera, lens; 16 orders), Keywords, Metadata (EXIF, IPTC, batch edit, XMP export), Hot folder, Smart search (Gemini descriptions, opt-in), People |
 | Tether | Camera, Capture settings (ISO, shutter, aperture, WB), Focus, Live view, Next capture naming and location, Adjustments on capture, Overlay, Exposure evaluation |
 | Shape | Crop, Rotation and flip, Keystone, Lens correction, Grid and guides |
 | Style | Base characteristics (camera profile, curve, engine version), Styles and presets, Copy/Apply adjustments, Match look |

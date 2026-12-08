@@ -47,7 +47,15 @@ const SAFE_CLIENT_ERRORS = new Set([
   "AI_NO_IMAGE_RETURNED",
   "UNAUTHORIZED",
   "RATE_LIMITED",
+  "AI_QUOTA_EXCEEDED",
 ]);
+
+/** Gemini quota or rate limit on the server's key (429 / RESOURCE_EXHAUSTED): the user must wait or add billing. */
+function isQuotaError(err) {
+  const status = err && typeof err === "object" ? err.status ?? err.code : undefined;
+  const msg = err && typeof err.message === "string" ? err.message : "";
+  return status === 429 || /RESOURCE_EXHAUSTED|exceeded your current quota|"code":\s*429/i.test(msg);
+}
 
 function safeClientError(err, fallback) {
   const msg = err && typeof err.message === "string" ? err.message : "";
@@ -373,6 +381,59 @@ OUTPUT the enhanced image. IMAGE ONLY.`;
     } catch (e) {
       log.warn(`analyze-image failed: ${e?.message || "unknown"}`);
       return fail(res, 400, safeClientError(e, "ANALYZE_FAILED"));
+    }
+  });
+
+  // Plain-language search: one factual sentence and search tags per photo, stored on the client and searched locally.
+  const DESCRIBE_PROMPT =
+    "Describe this photo for a photographer's library search. Return JSON: description is one factual sentence " +
+    "(at most 30 words) naming the people (by role, e.g. bride, child), what they are doing, expressions, setting, " +
+    "light and time of day; tags are 10 to 20 lowercase single words or short phrases a photographer would search " +
+    "for, including common synonyms (outdoors and outside). Never guess names or identities.";
+  const cleanTags = (tags) =>
+    [...new Set((Array.isArray(tags) ? tags : []).map((t) => String(t).trim().toLowerCase()))]
+      .filter((t) => t.length > 0 && t.length <= 40)
+      .slice(0, 25);
+
+  app.post("/api/ai/describe-image", async (req, res) => {
+    try {
+      const { imageBase64 } = req.body || {};
+      requireBodyFields(req.body, ["imageBase64"]);
+      validateImageBase64(imageBase64);
+
+      const ai = getAI();
+      const response = await textPicker.run((model, abortSignal) =>
+        ai.models.generateContent({
+          model,
+          contents: {
+            parts: [{ inlineData: { data: imageBase64, mimeType: "image/jpeg" } }, { text: DESCRIBE_PROMPT }],
+          },
+          config: {
+            abortSignal,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                description: { type: Type.STRING },
+                tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ["description", "tags"],
+            },
+          },
+        })
+      );
+
+      const parsed = JSON.parse(String(response.text || "").trim() || "{}");
+      const description = String(parsed.description || "").trim().slice(0, 400);
+      if (!description) throw new Error("AI_EMPTY_DESCRIPTION");
+      return ok(res, { description, tags: cleanTags(parsed.tags), model: textPicker.status().active });
+    } catch (e) {
+      if (isQuotaError(e)) {
+        log.warn("describe-image: Gemini quota exhausted on this key");
+        return fail(res, 429, "AI_QUOTA_EXCEEDED");
+      }
+      log.warn(`describe-image failed: ${e?.message || "unknown"}`);
+      return fail(res, 400, safeClientError(e, "DESCRIBE_FAILED"));
     }
   });
 

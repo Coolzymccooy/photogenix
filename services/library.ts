@@ -1,5 +1,6 @@
 /** Ratings, colour tags, pick/reject and browser filtering. Pure functions; never mutate items. */
 import type { ProjectItem } from '../types';
+import { matchesSearch } from './catalog/search';
 
 export type ColorTag = 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'pink' | 'purple';
 export type PickState = 'pick' | 'reject';
@@ -60,12 +61,7 @@ export function matchesFilter(item: ProjectItem, f: BrowserFilter): boolean {
   if (f.keyword && !(item.keywords ?? []).some((k) => k.toLowerCase() === f.keyword?.toLowerCase())) return false;
   if (f.camera && cameraName(item) !== f.camera) return false;
   if (f.lens && item.exif?.lens !== f.lens) return false;
-  const q = f.search.trim().toLowerCase();
-  if (q) {
-    const haystack = [item.fileName, item.caption, ...(item.keywords ?? [])].filter(Boolean).join(' ').toLowerCase();
-    if (!haystack.includes(q)) return false;
-  }
-  return true;
+  return matchesSearch(item, f.search);
 }
 
 export function isFilterActive(f: BrowserFilter): boolean {

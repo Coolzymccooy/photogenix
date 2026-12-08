@@ -35,6 +35,7 @@ export type ToolKind =
   | 'grid'
   | 'navigator'
   | 'export-metadata'
+  | 'smart-search'
   | 'planned';
 
 export interface ToolDef {
@@ -93,6 +94,7 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   { id: 'library.keywords', tab: 'library', label: 'Keywords', kind: 'library-keywords' },
   { id: 'library.metadata', tab: 'library', label: 'Metadata', kind: 'metadata' },
   { id: 'library.hot-folder', tab: 'library', label: 'Hot folder', kind: 'hot-folder' },
+  { id: 'library.smart-search', tab: 'library', label: 'Smart search', kind: 'smart-search' },
   planned('library', 'faces', 'People', 4),
 
   // Tether

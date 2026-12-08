@@ -87,3 +87,55 @@ describe('Express server endpoints', () => {
     expect(typeof entry.startServer).toBe('function');
   });
 });
+
+describe('POST /api/ai/describe-image (plain-language search)', () => {
+  const quiet = { info: () => {}, warn: () => {} };
+
+  it('returns a cleaned description and tags', async () => {
+    let seenPrompt = '';
+    const fakeAi = {
+      models: {
+        generateContent: async (req: { contents: { parts: { text?: string }[] } }) => {
+          seenPrompt = req.contents.parts.find((p) => p.text)?.text ?? '';
+          return {
+            text: JSON.stringify({
+              description: '  Bride laughing with her father outdoors under trees. ',
+              tags: ['Bride', 'laughing', 'outdoors', 'outdoors', '', 'father', 'x'.repeat(80)],
+            }),
+          };
+        },
+      },
+    };
+    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder' }, aiClient: fakeAi, listModels: async () => [], log: quiet });
+    const res = await request(app).post('/api/ai/describe-image').send({ imageBase64: VALID_JPEG_B64 });
+    expect(res.status).toBe(200);
+    expect(res.body.data.description).toBe('Bride laughing with her father outdoors under trees.');
+    expect(res.body.data.tags).toEqual(['bride', 'laughing', 'outdoors', 'father']);
+    expect(seenPrompt).toMatch(/search/i);
+  });
+
+  it('rejects a missing image and never leaks provider errors', async () => {
+    const fakeAi = { models: { generateContent: async () => { throw new Error('SECRET_TRACE_ABC'); } } };
+    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder' }, aiClient: fakeAi, listModels: async () => [], log: quiet });
+    const missing = await request(app).post('/api/ai/describe-image').send({});
+    expect(missing.status).toBe(400);
+    const res = await request(app).post('/api/ai/describe-image').send({ imageBase64: VALID_JPEG_B64 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('DESCRIBE_FAILED');
+    expect(JSON.stringify(res.body)).not.toContain('SECRET_TRACE_ABC');
+  });
+
+  it('reports an exhausted Gemini quota as such, without the provider text', async () => {
+    const fakeAi = {
+      models: {
+        generateContent: async () => {
+          throw new Error('{"error":{"code":429,"message":"You exceeded your current quota SECRET_PROJECT_42","status":"RESOURCE_EXHAUSTED"}}');
+        },
+      },
+    };
+    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder' }, aiClient: fakeAi, listModels: async () => [], log: quiet });
+    const res = await request(app).post('/api/ai/describe-image').send({ imageBase64: VALID_JPEG_B64 });
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ ok: false, error: 'AI_QUOTA_EXCEEDED' });
+  });
+});

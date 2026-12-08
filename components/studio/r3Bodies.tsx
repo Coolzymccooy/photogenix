@@ -1,6 +1,9 @@
-/** Release 3 tool bodies that need App state: import extras, hot folder, grid, navigator, export metadata. */
+/**
+ * Tool bodies that need App state: import extras, hot folder, grid, navigator, export metadata (Release 3) and
+ * describing photos for plain-language search (Release 4).
+ */
 import React from 'react';
-import { BookOpen, FolderInput, ImagePlus, Video } from 'lucide-react';
+import { BookOpen, FolderInput, ImagePlus, Info, Video } from 'lucide-react';
 import { Segmented } from './controls';
 
 export type GridType = 'thirds' | 'golden' | 'quarters' | 'eighths';
@@ -27,6 +30,17 @@ export interface R3Props {
   grid: { type: GridType; onType: (t: GridType) => void; shown: boolean; onShown: (v: boolean) => void };
   navigator: { imageUrl: string; view: ViewRect | null; onCenter: (fx: number, fy: number) => void };
   exportMeta: { value: ExportMetadataOptions; onChange: (v: ExportMetadataOptions) => void };
+  describe: DescribeState;
+}
+
+export interface DescribeState {
+  /** Photos in scope (selection, else the visible photos) and how many of them have a description. */
+  readonly total: number;
+  readonly described: number;
+  readonly running: boolean;
+  readonly error: string | null;
+  start: () => void;
+  stop: () => void;
 }
 
 export const ImportBody: React.FC<{ p: R3Props; count: number }> = ({ p, count }) => (
@@ -159,6 +173,46 @@ export const ExportMetadataBody: React.FC<{ p: R3Props }> = ({ p }) => {
         <input type="checkbox" className="accent-accent" checked={value.sidecar} onChange={(e) => onChange({ ...value, sidecar: e.target.checked })} />
         XMP sidecar
       </label>
+    </div>
+  );
+};
+
+const DESCRIBE_TIP =
+  'Gemini writes a one-line description and search tags for each photo, so the browser search finds phrases such as ' +
+  '"bride laughing outside". A 512 px copy of each photo is sent to Google; nothing is sent until you press Describe.';
+
+export const SmartSearchBody: React.FC<{ p: R3Props }> = ({ p }) => {
+  const d = p.describe;
+  const left = d.total - d.described;
+  return (
+    <div className="space-y-1">
+      <div className="pg-row">
+        <span className="pg-row-label">Described</span>
+        <span className="pg-caption flex-1 tabular-nums" aria-label="Photos described">
+          {d.described} of {d.total}
+        </span>
+        <span className="pg-info" tabIndex={0} role="img" aria-label={DESCRIBE_TIP} title={DESCRIBE_TIP}>
+          <Info size={13} aria-hidden="true" />
+        </span>
+        {d.running ? (
+          <button type="button" className="pg-chip-btn" onClick={d.stop}>
+            Stop
+          </button>
+        ) : (
+          <button type="button" className="pg-chip-btn" disabled={left === 0} onClick={d.start}>
+            Describe {left}
+          </button>
+        )}
+      </div>
+      {d.error && (
+        <p
+          className="pg-caption text-pg-danger-text"
+          role="alert"
+          title={d.error === 'AI_QUOTA_EXCEEDED' ? 'The Gemini key has no quota left. Try later, or add billing in Google AI Studio.' : d.error}
+        >
+          {d.error === 'AI_QUOTA_EXCEEDED' ? 'Gemini quota used up' : 'Describe failed'}
+        </p>
+      )}
     </div>
   );
 };
