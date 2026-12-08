@@ -72,6 +72,8 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
 
   const handleImageError = async (type: 'orig' | 'proc') => {
     if (isProcessing || isHealing) return;
+    if (type === 'orig' && !internalBefore) return;
+    if (type === 'proc' && !internalAfter) return;
     setIsHealing(true);
     try {
       const rescued = await StorageService.rescueUrl(itemId, type);
@@ -156,19 +158,23 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
           }
         }}
       >
-        <img 
-          src={internalAfter} 
-          onLoad={handleAfterLoad}
-          onError={() => handleImageError('proc')}
-          alt="" 
-          className="w-full h-full object-contain pointer-events-none block"
-          style={{ 
-            opacity: afterLoaded ? 1 : 0, 
-            transition: 'opacity 0.2s ease',
-            transform: 'translateZ(0)',
-            imageRendering: '-webkit-optimize-contrast'
-          }} 
-        />
+        {internalAfter ? (
+          <img 
+            src={internalAfter} 
+            onLoad={handleAfterLoad}
+            onError={() => handleImageError('proc')}
+            alt="" 
+            className="w-full h-full object-contain pointer-events-none block"
+            style={{ 
+              opacity: afterLoaded ? 1 : 0, 
+              transition: 'opacity 0.2s ease',
+              transform: 'translateZ(0)',
+              imageRendering: '-webkit-optimize-contrast'
+            }} 
+          />
+        ) : (
+          <div className="w-full h-full bg-ground" />
+        )}
         
         <div 
           className="absolute top-0 left-0 h-full overflow-hidden border-r border-white/20 z-10 pointer-events-none" 
@@ -179,19 +185,21 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
             transform: 'translateZ(0)'
           }}
         >
-          <img 
-            src={internalBefore} 
-            onLoad={() => setBeforeLoaded(true)}
-            onError={() => handleImageError('orig')}
-            alt="" 
-            className="absolute top-0 left-0 max-w-none h-full object-contain" 
-            style={{ 
-              width: containerRef.current?.clientWidth || '100vw',
-              height: '100%',
-              transform: 'translateZ(0)',
-              imageRendering: '-webkit-optimize-contrast'
-            }} 
-          />
+          {internalBefore && (
+            <img 
+              src={internalBefore} 
+              onLoad={() => setBeforeLoaded(true)}
+              onError={() => handleImageError('orig')}
+              alt="" 
+              className="absolute top-0 left-0 max-w-none h-full object-contain" 
+              style={{ 
+                width: containerRef.current?.clientWidth || '100vw',
+                height: '100%',
+                transform: 'translateZ(0)',
+                imageRendering: '-webkit-optimize-contrast'
+              }} 
+            />
+          )}
         </div>
 
         <div 

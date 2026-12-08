@@ -66,17 +66,52 @@ impl LinearImage16 {
     }
 }
 
-/// Decodes JPEG, PNG, or TIFF (8-bit or 16-bit, RGB or grayscale) into 16-bit linear RGB.
-/// On native builds with `--features libraw`, falls back to LibRaw for camera RAW formats.
+/// Decodes JPEG, PNG, WebP, BMP, GIF, TIFF (8/16-bit, RGB/grayscale), or camera RAW
+/// (Canon CR3/CR2, Sony ARW, Nikon NEF, Fuji RAF, DNG, ORF, RW2, PEF, etc.) into 16-bit linear RGB.
 pub fn decode_image_bytes(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
+    decode_image_bytes_internal(bytes, false)
+}
+
+/// Fast preview decode: uses LibRaw half-size demosaic for camera RAWs and downscales
+/// oversized images (e.g. 30–100 MP) to `max_edge` in linear 16-bit light.
+/// Full-resolution exports always use `decode_image_bytes` instead.
+pub fn decode_image_bytes_for_preview(
+    bytes: &[u8],
+    max_edge: u32,
+) -> Result<(LinearImage16, u32, u32), EngineError> {
+    let decoded = decode_image_bytes_internal(bytes, true)?;
+    let (orig_w, orig_h) = (decoded.width, decoded.height);
+    let scaled = if max_edge > 0 && (orig_w > max_edge || orig_h > max_edge) {
+        downscale_linear16(&decoded, max_edge)
+    } else {
+        decoded
+    };
+    Ok((scaled, orig_w, orig_h))
+}
+
+fn decode_image_bytes_internal(
+    bytes: &[u8],
+    half_size_raw: bool,
+) -> Result<LinearImage16, EngineError> {
     if bytes.is_empty() {
         return Err(EngineError::DecodeError("empty input buffer".to_string()));
     }
 
     let guessed = image::guess_format(bytes).ok();
+
+    // Standard non-RAW raster formats decode directly without touching LibRaw.
+    // Note: TIFF is intentionally excluded here because CR2, NEF, ARW, DNG, ORF,
+    // PEF, RW2, and 3FR share TIFF headers and MUST go through LibRaw first so we
+    // don't accidentally decode a tiny embedded TIFF thumbnail.
     if matches!(
         guessed,
-        Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Tiff)
+        Some(
+            ImageFormat::Jpeg
+                | ImageFormat::Png
+                | ImageFormat::WebP
+                | ImageFormat::Bmp
+                | ImageFormat::Gif
+        )
     ) {
         if let Ok(decoded) = image::load_from_memory(bytes) {
             return dynamic_to_linear16(decoded);
@@ -85,10 +120,12 @@ pub fn decode_image_bytes(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
 
     #[cfg(feature = "libraw")]
     {
-        if let Ok(raw_img) = decode_raw_with_libraw(bytes) {
+        if let Ok(raw_img) = decode_raw_with_libraw(bytes, half_size_raw) {
             return Ok(raw_img);
         }
     }
+    #[cfg(not(feature = "libraw"))]
+    let _ = half_size_raw;
 
     if let Ok(decoded) = image::load_from_memory(bytes) {
         return dynamic_to_linear16(decoded);
@@ -97,7 +134,7 @@ pub fn decode_image_bytes(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
     #[cfg(not(feature = "libraw"))]
     {
         Err(EngineError::RawUnavailable(
-            "could not decode as JPEG/PNG/TIFF and libraw feature is disabled on this target"
+            "could not decode as JPEG/PNG/TIFF/WebP and libraw feature is disabled on this target"
                 .to_string(),
         ))
     }
@@ -105,8 +142,38 @@ pub fn decode_image_bytes(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
     #[cfg(feature = "libraw")]
     {
         Err(EngineError::DecodeError(
-            "could not decode buffer as JPEG, PNG, TIFF, or LibRaw camera RAW".to_string(),
+            "could not decode buffer as JPEG, PNG, TIFF, WebP, or LibRaw camera RAW".to_string(),
         ))
+    }
+}
+
+/// Bilinear downscaler in 16-bit linear light so large 30–100 MP captures stay fast for preview.
+pub fn downscale_linear16(src: &LinearImage16, max_edge: u32) -> LinearImage16 {
+    if max_edge == 0 || (src.width <= max_edge && src.height <= max_edge) {
+        return src.clone();
+    }
+    let scale = (max_edge as f32 / src.width as f32).min(max_edge as f32 / src.height as f32);
+    let dst_w = ((src.width as f32 * scale).round() as u32).max(1);
+    let dst_h = ((src.height as f32 * scale).round() as u32).max(1);
+    let mut pixels = Vec::with_capacity((dst_w as usize) * (dst_h as usize) * 3);
+
+    let x_ratio = src.width as f32 / dst_w as f32;
+    let y_ratio = src.height as f32 / dst_h as f32;
+
+    for y in 0..dst_h {
+        let fy = (y as f32 + 0.5) * y_ratio - 0.5;
+        for x in 0..dst_w {
+            let fx = (x as f32 + 0.5) * x_ratio - 0.5;
+            let px = sample_bilinear(src, fx, fy);
+            pixels.extend_from_slice(&px);
+        }
+    }
+
+    LinearImage16 {
+        width: dst_w,
+        height: dst_h,
+        is_raw: src.is_raw,
+        pixels,
     }
 }
 
@@ -162,9 +229,22 @@ fn dynamic_to_linear16(img: DynamicImage) -> Result<LinearImage16, EngineError> 
 }
 
 #[cfg(feature = "libraw")]
-fn decode_raw_with_libraw(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
+fn decode_raw_with_libraw(bytes: &[u8], half_size: bool) -> Result<LinearImage16, EngineError> {
     let mut raw = rsraw::RawImage::open(bytes)
         .map_err(|e| EngineError::DecodeError(format!("libraw open failed: {e:?}")))?;
+    raw.set_use_camera_wb(true);
+    raw.set_half_size(half_size);
+    {
+        let params = &mut raw.as_mut().params;
+        // True 16-bit linear RGB in sRGB primaries with smooth highlight recovery
+        // and automatic camera EXIF orientation (portrait/landscape).
+        params.output_color = 1;
+        params.gamm = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+        params.highlight = 2;
+        params.user_flip = -1;
+    }
+    raw.unpack()
+        .map_err(|e| EngineError::DecodeError(format!("libraw unpack failed: {e:?}")))?;
     let processed = raw
         .process::<{ rsraw::BIT_DEPTH_16 }>()
         .map_err(|e| EngineError::DecodeError(format!("libraw process failed: {e:?}")))?;
@@ -180,13 +260,7 @@ fn decode_raw_with_libraw(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
         )));
     }
 
-    let mut pixels = Vec::with_capacity(data.len());
-    for &ch in data {
-        let lin = srgb_to_linear(f32::from(ch) / 65535.0);
-        pixels.push(linear_f32_to_u16(lin));
-    }
-
-    LinearImage16::from_rgb16(width, height, pixels, true)
+    LinearImage16::from_rgb16(width, height, data.to_vec(), true)
 }
 
 /// Bilinear sample from `LinearImage16` at fractional pixel coordinates.

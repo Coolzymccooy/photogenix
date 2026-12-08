@@ -40,7 +40,7 @@ export const StorageService = {
     });
   },
 
-  persistBlob: async (id: string, type: 'orig' | 'proc', blob: Blob): Promise<void> => {
+  persistBlob: async (id: string, type: 'orig' | 'proc' | 'preview', blob: Blob): Promise<void> => {
     try {
       const db = await StorageService.openDB();
       const tx = db.transaction([BLOB_STORE_NAME], 'readwrite');
@@ -63,7 +63,7 @@ export const StorageService = {
     }
   },
 
-  getBlob: async (id: string, type: 'orig' | 'proc'): Promise<Blob | null> => {
+  getBlob: async (id: string, type: 'orig' | 'proc' | 'preview'): Promise<Blob | null> => {
     try {
       const db = await StorageService.openDB();
       const tx = db.transaction([BLOB_STORE_NAME], 'readonly');
@@ -128,7 +128,7 @@ export const StorageService = {
   /**
    * SILENT RESCUE: Returns a registered URL or creates a new one without flashing.
    */
-  rescueUrl: async (id: string, type: 'orig' | 'proc'): Promise<string | null> => {
+  rescueUrl: async (id: string, type: 'orig' | 'proc' | 'preview'): Promise<string | null> => {
     const key = `${id}_${type}`;
     if (urlRegistry.has(key)) return urlRegistry.get(key)!;
     
@@ -151,6 +151,7 @@ export const StorageService = {
       const store = tx.objectStore(BLOB_STORE_NAME);
       store.delete(`${id}_orig`);
       store.delete(`${id}_proc`);
+      store.delete(`${id}_preview`);
     } catch (e) {
       console.warn("Remove item warning:", e);
     }
@@ -191,9 +192,10 @@ export const StorageService = {
       });
 
       const hydratedItems = await Promise.all(items.map(async (item) => {
+        const previewUrl = await StorageService.rescueUrl(item.id, 'preview');
         const origUrl = await StorageService.rescueUrl(item.id, 'orig');
         const procUrl = await StorageService.rescueUrl(item.id, 'proc');
-        const nextOriginalUrl = origUrl || item.originalUrl;
+        const nextOriginalUrl = previewUrl || origUrl || item.originalUrl;
 
         const nextVariants = item.variants
           ? await Promise.all(

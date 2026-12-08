@@ -1,12 +1,13 @@
 use photogenix_engine::{
-    compute_histogram, decode_image_bytes, export_jpeg, export_tiff16, render_rgba8,
-    render_rgba8_with_dims, EditRecipe, HistogramData, LocalAiBackend, LocalAiStatus,
-    NoopLocalAiBackend,
+    compute_histogram, decode_image_bytes, decode_image_bytes_for_preview, downscale_linear16,
+    export_jpeg, export_tiff16, render_rgba8, render_rgba8_with_dims, EditRecipe, HistogramData,
+    LinearImage16, LocalAiBackend, LocalAiStatus, NoopLocalAiBackend,
 };
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -142,11 +143,130 @@ fn parse_binary_engine_request<'a>(req: &'a Request<'_>) -> Result<(&'a [u8], Ed
     Ok((bytes, recipe))
 }
 
+static TEMP_DECODE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn sanitize_ext(ext: Option<&str>) -> String {
+    let clean: String = ext
+        .unwrap_or("raw")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(10)
+        .collect();
+    if clean.is_empty() {
+        "raw".to_string()
+    } else {
+        clean.to_ascii_lowercase()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn decode_with_macos_sips(
+    bytes: &[u8],
+    ext: Option<&str>,
+    max_edge: Option<u32>,
+) -> Result<(LinearImage16, u32, u32), String> {
+    let seq = TEMP_DECODE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let dir = std::env::temp_dir().join("photogenix_sips");
+    fs::create_dir_all(&dir).map_err(|e| format!("temp dir failed: {e}"))?;
+    let in_path = dir.join(format!("in_{pid}_{seq}.{}", sanitize_ext(ext)));
+    let out_path = dir.join(format!("out_{pid}_{seq}.png"));
+
+    struct Cleanup(PathBuf, PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+            let _ = fs::remove_file(&self.1);
+        }
+    }
+    let _cleanup = Cleanup(in_path.clone(), out_path.clone());
+
+    fs::write(&in_path, bytes).map_err(|e| format!("temp write failed: {e}"))?;
+
+    let mut cmd = Command::new("/usr/bin/sips");
+    cmd.args(["-s", "format", "png"]);
+    if let Some(limit) = max_edge {
+        if limit > 0 {
+            cmd.args(["-Z", &limit.to_string()]);
+        }
+    }
+    cmd.arg(&in_path).arg("--out").arg(&out_path);
+    let status = cmd
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("sips launch failed: {e}"))?;
+    if !status.success() {
+        return Err(format!("sips failed with status {status}"));
+    }
+
+    let png_bytes = fs::read(&out_path).map_err(|e| format!("sips read failed: {e}"))?;
+    let img = decode_image_bytes(&png_bytes).map_err(|e| e.to_string())?;
+    let (w, h) = (img.width, img.height);
+    Ok((img, w, h))
+}
+
+fn decode_desktop_image_bytes(
+    bytes: &[u8],
+    ext: Option<&str>,
+    preview_max_edge: Option<u32>,
+) -> Result<(LinearImage16, u32, u32), String> {
+    let primary = match preview_max_edge {
+        Some(limit) => decode_image_bytes_for_preview(bytes, limit),
+        None => decode_image_bytes(bytes).map(|img| {
+            let (w, h) = (img.width, img.height);
+            (img, w, h)
+        }),
+    };
+    match primary {
+        Ok(res) => Ok(res),
+        Err(primary_err) => {
+            #[cfg(target_os = "macos")]
+            {
+                if let Ok(fallback) = decode_with_macos_sips(bytes, ext, preview_max_edge) {
+                    return Ok(fallback);
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = ext;
+            Err(primary_err.to_string())
+        }
+    }
+}
+
+fn header_str<'a>(req: &'a Request<'_>, name: &str) -> Option<&'a str> {
+    req.headers().get(name).and_then(|v| v.to_str().ok())
+}
+
+fn header_max_edge(req: &Request<'_>, default_val: u32) -> u32 {
+    header_str(req, "x-photogenix-max-edge")
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(default_val)
+}
+
+/// Binary IPC: decodes any supported image or camera RAW (CR3/CR2/ARW/NEF/RAF/DNG/HEIC/etc.)
+/// into a displayable preview JPEG (`max_edge` default 1600), returning `[orig_w:u32 LE, orig_h:u32 LE, ...jpeg]`.
+#[tauri::command]
+fn engine_decode_preview_jpeg(req: Request<'_>) -> Result<Response, String> {
+    let (bytes, recipe) = parse_binary_engine_request(&req)?;
+    let ext = header_str(&req, "x-photogenix-ext");
+    let max_edge = header_max_edge(&req, 1600);
+    let (img, orig_w, orig_h) = decode_desktop_image_bytes(bytes, ext, Some(max_edge))?;
+    let jpeg = export_jpeg(&img, &recipe, 92).map_err(|e| e.to_string())?;
+    let mut framed = Vec::with_capacity(8 + jpeg.len());
+    framed.extend_from_slice(&orig_w.to_le_bytes());
+    framed.extend_from_slice(&orig_h.to_le_bytes());
+    framed.extend_from_slice(&jpeg);
+    Ok(Response::new(framed))
+}
+
 /// Binary IPC: receives raw image bytes + `x-photogenix-recipe` header, returns raw RGBA8 bytes.
 #[tauri::command]
 fn engine_render_preview_rgba(req: Request<'_>) -> Result<Response, String> {
     let (bytes, recipe) = parse_binary_engine_request(&req)?;
-    let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
+    let ext = header_str(&req, "x-photogenix-ext");
+    let max_edge = header_max_edge(&req, 1600);
+    let (img, _, _) = decode_desktop_image_bytes(bytes, ext, Some(max_edge))?;
     let rgba = render_rgba8(&img, &recipe);
     Ok(Response::new(rgba))
 }
@@ -155,7 +275,14 @@ fn engine_render_preview_rgba(req: Request<'_>) -> Result<Response, String> {
 #[tauri::command]
 fn engine_render_preview_framed(req: Request<'_>) -> Result<Response, String> {
     let (bytes, recipe) = parse_binary_engine_request(&req)?;
-    let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
+    let ext = header_str(&req, "x-photogenix-ext");
+    let max_edge = header_max_edge(&req, 1600);
+    let (img, _, _) = decode_desktop_image_bytes(bytes, ext, Some(max_edge))?;
+    let img = if max_edge > 0 {
+        downscale_linear16(&img, max_edge)
+    } else {
+        img
+    };
     let (w, h, rgba) = render_rgba8_with_dims(&img, &recipe);
     let mut framed = Vec::with_capacity(8 + rgba.len());
     framed.extend_from_slice(&w.to_le_bytes());
@@ -168,7 +295,9 @@ fn engine_render_preview_framed(req: Request<'_>) -> Result<Response, String> {
 #[tauri::command]
 fn engine_compute_histogram(req: Request<'_>) -> Result<HistogramData, String> {
     let (bytes, recipe) = parse_binary_engine_request(&req)?;
-    let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
+    let ext = header_str(&req, "x-photogenix-ext");
+    let max_edge = header_max_edge(&req, 1600);
+    let (img, _, _) = decode_desktop_image_bytes(bytes, ext, Some(max_edge))?;
     Ok(compute_histogram(&img, &recipe))
 }
 
@@ -176,13 +305,11 @@ fn engine_compute_histogram(req: Request<'_>) -> Result<HistogramData, String> {
 #[tauri::command]
 fn engine_export_jpeg(req: Request<'_>) -> Result<Response, String> {
     let (bytes, recipe) = parse_binary_engine_request(&req)?;
-    let quality = req
-        .headers()
-        .get("x-photogenix-quality")
-        .and_then(|v| v.to_str().ok())
+    let ext = header_str(&req, "x-photogenix-ext");
+    let quality = header_str(&req, "x-photogenix-quality")
         .and_then(|s| s.parse::<u8>().ok())
         .unwrap_or(92);
-    let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
+    let (img, _, _) = decode_desktop_image_bytes(bytes, ext, None)?;
     let encoded = export_jpeg(&img, &recipe, quality).map_err(|e| e.to_string())?;
     Ok(Response::new(encoded))
 }
@@ -191,7 +318,8 @@ fn engine_export_jpeg(req: Request<'_>) -> Result<Response, String> {
 #[tauri::command]
 fn engine_export_tiff16(req: Request<'_>) -> Result<Response, String> {
     let (bytes, recipe) = parse_binary_engine_request(&req)?;
-    let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
+    let ext = header_str(&req, "x-photogenix-ext");
+    let (img, _, _) = decode_desktop_image_bytes(bytes, ext, None)?;
     let encoded = export_tiff16(&img, &recipe).map_err(|e| e.to_string())?;
     Ok(Response::new(encoded))
 }
@@ -402,6 +530,7 @@ pub fn run() {
             get_platform,
             get_raw_tool_status,
             get_backend_status,
+            engine_decode_preview_jpeg,
             engine_render_preview_rgba,
             engine_render_preview_framed,
             engine_compute_histogram,

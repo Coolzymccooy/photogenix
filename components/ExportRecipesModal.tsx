@@ -16,6 +16,7 @@ interface ExportRecipesModalProps {
   sourceFilename: string;
   variantLabel: string;
   recipe: EditRecipe;
+  getFullResBytes?: () => Promise<{ bytes: Uint8Array; fileExtension?: string } | null>;
 }
 
 export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
@@ -25,6 +26,7 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
   sourceFilename,
   variantLabel,
   recipe,
+  getFullResBytes,
 }) => {
   const [recipes, setRecipes] = useState<ExportRecipeConfig[]>(() =>
     DEFAULT_EXPORT_RECIPES.map((r) => ({ ...r }))
@@ -52,15 +54,32 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
     setIsExporting(true);
     setStatusMessage(null);
     try {
-      const resp = await fetch(sourceUrl);
-      if (!resp.ok) {
-        throw new Error('Could not read the source photo for export.');
+      let imageBytes: Uint8Array | null = null;
+      let fileExtension: string | undefined;
+      if (getFullResBytes) {
+        const fullRes = await getFullResBytes();
+        if (fullRes) {
+          imageBytes = fullRes.bytes;
+          fileExtension = fullRes.fileExtension;
+        }
       }
-      const imageBytes = new Uint8Array(await resp.arrayBuffer());
+      if (!imageBytes) {
+        const resp = await fetch(sourceUrl);
+        if (!resp.ok) {
+          throw new Error('Could not read the source photo for export.');
+        }
+        imageBytes = new Uint8Array(await resp.arrayBuffer());
+      }
 
       for (let i = 0; i < enabledRecipes.length; i += 1) {
         const rec = enabledRecipes[i];
-        const exported = await exportImageUnified(imageBytes, recipe, rec.format, rec.quality);
+        const exported = await exportImageUnified(
+          imageBytes,
+          recipe,
+          rec.format,
+          rec.quality,
+          fileExtension
+        );
         const mime = rec.format === 'tiff16' ? 'image/tiff' : 'image/jpeg';
         const blob = new Blob([exported], { type: mime });
         const url = URL.createObjectURL(blob);

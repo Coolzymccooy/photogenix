@@ -168,11 +168,35 @@ export async function computeHistogramDesktopBinary(
   });
 }
 
+export async function decodePreviewJpegDesktop(
+  imageBytes: Uint8Array,
+  maxEdge = 1600,
+  fileExtension?: string
+): Promise<{ width: number; height: number; jpegBytes: Uint8Array }> {
+  if (!isTauriRuntime()) {
+    throw new Error('TAURI_RUNTIME_REQUIRED');
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  const headers: Record<string, string> = {
+    'x-photogenix-max-edge': String(maxEdge),
+  };
+  if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
+  const buf = await invoke<ArrayBuffer>('engine_decode_preview_jpeg', imageBytes, { headers });
+  const framed = new Uint8Array(buf);
+  const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
+  return {
+    width: view.getUint32(0, true),
+    height: view.getUint32(4, true),
+    jpegBytes: framed.subarray(8),
+  };
+}
+
 export async function exportDesktopBinary(
   imageBytes: Uint8Array,
   recipe: EditRecipe,
   format: 'jpeg' | 'tiff16',
-  quality = 92
+  quality = 92,
+  fileExtension?: string
 ): Promise<Uint8Array> {
   if (!isTauriRuntime()) {
     throw new Error('TAURI_RUNTIME_REQUIRED');
@@ -181,6 +205,7 @@ export async function exportDesktopBinary(
   const cmd = format === 'tiff16' ? 'engine_export_tiff16' : 'engine_export_jpeg';
   const headers: Record<string, string> = { 'x-photogenix-recipe': JSON.stringify(recipe) };
   if (format === 'jpeg') headers['x-photogenix-quality'] = String(quality);
+  if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
   const buf = await invoke<ArrayBuffer>(cmd, imageBytes, { headers });
   return new Uint8Array(buf);
 }
@@ -243,10 +268,11 @@ export async function exportImageUnified(
   imageBytes: Uint8Array,
   recipe: EditRecipe,
   format: 'jpeg' | 'tiff16',
-  quality = 92
+  quality = 92,
+  fileExtension?: string
 ): Promise<Uint8Array> {
   if (typeof window !== 'undefined' && isTauriRuntime()) {
-    return exportDesktopBinary(imageBytes, recipe, format, quality);
+    return exportDesktopBinary(imageBytes, recipe, format, quality, fileExtension);
   }
   const wasm = await getWebWasmEngine();
   return format === 'tiff16'

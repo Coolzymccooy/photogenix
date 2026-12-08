@@ -206,6 +206,12 @@ export type DevelopRawResult = {
   developedUrl: string;    // old name
 };
 
+export async function previewRawFile(file: File): Promise<{ jpegUrl: string; jpegBase64: string }> {
+  const form = new FormData();
+  form.append("file", file);
+  return postForm<{ jpegUrl: string; jpegBase64: string }>("/api/raw/preview", form);
+}
+
 export async function developRawFromFile(
   file: File,
   opts?: { prompt?: string; aspectRatio?: string }

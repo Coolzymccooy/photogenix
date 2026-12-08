@@ -29,9 +29,10 @@ import {
   healSpot,
   applyWatermark,
   developRawFile,
+  previewRawFile,
   localProcess,
 } from './services/geminiService';
-import { listenMenuAction } from './services/desktopBridge';
+import { isTauriRuntime, listenMenuAction } from './services/desktopBridge';
 import { appendVariant, createBaseVariant, createDefaultRecipe, findVariantIdForCheckpoint, resolveActiveVariant } from './services/variantManager';
 import {
   createRecipeHistory,
@@ -44,7 +45,11 @@ import {
   type RecipeHistory,
 } from './services/recipeStore';
 import { applyCopiedAdjustments, type AdjustmentGroupId } from './services/developPresets';
-import { computeHistogramUnified, renderFramedUnified } from './services/engineClient';
+import {
+  computeHistogramUnified,
+  decodePreviewJpegDesktop,
+  renderFramedUnified,
+} from './services/engineClient';
 import { rgbaToObjectUrl, urlToPreviewData, type PreviewSourceData } from './services/previewRenderer';
 import { sanitizeRecipe } from './services/webglPreview';
 import type { EditRecipe } from './services/generated/EditRecipe';
@@ -60,7 +65,30 @@ type ViewState = 'landing' | 'app';
 type SidebarMode = 'develop' | 'ai-tools';
 type ViewerSurround = 'dark' | 'mid' | '50';
 
-const RAW_EXTENSIONS = ['dng', 'cr2', 'cr3', 'nef', 'nrw', 'arw', 'sr2', 'srf', 'raf', 'orf', 'rw2', 'pef', 'srw', '3fr', 'fff', 'iiq', 'mos', 'gpr'];
+const RAW_EXTENSIONS = [
+  'dng', 'cr2', 'cr3', 'crw', 'nef', 'nrw', 'arw', 'sr2', 'srf',
+  'raf', 'orf', 'rw2', 'pef', 'srw', '3fr', 'fff', 'iiq', 'mos',
+  'gpr', 'erf', 'kdc', 'mrw', 'x3f', 'raw',
+];
+const NATIVE_PREVIEW_EXTENSIONS = [...RAW_EXTENSIONS, 'heic', 'heif', 'tif', 'tiff'];
+const RASTER_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'avif'];
+const ALL_PHOTO_EXTENSIONS = new Set([...NATIVE_PREVIEW_EXTENSIONS, ...RASTER_EXTENSIONS]);
+const PHOTO_ACCEPT_ATTR = [
+  'image/*',
+  ...Array.from(ALL_PHOTO_EXTENSIONS).map((ext) => `.${ext}`),
+].join(',');
+
+function getFileExtension(name: string): string {
+  const parts = name.split('.');
+  return parts.length > 1 ? parts[parts.length - 1].toLowerCase() : '';
+}
+
+function isSupportedPhotoFile(file: File): boolean {
+  if (file.type && file.type.startsWith('video/')) return false;
+  if (file.type && file.type.startsWith('image/')) return true;
+  const ext = getFileExtension(file.name);
+  return ext.length > 0 && ALL_PHOTO_EXTENSIONS.has(ext);
+}
 
 // Tools that can be processed locally via Sharp (instant, no AI round-trip)
 const LOCAL_TOOLS = new Set<ToolType>([
@@ -418,86 +446,115 @@ const App: React.FC = () => {
     return new File([fetchedBlob], `upload.${ext}`, { type: fetchedBlob.type || "application/octet-stream" });
   }, []);
 
-  const autoDevelopRawItems = useCallback(async (rawItems: ProjectItem[]) => {
+  const decodeNativeRawItems = useCallback(async (rawItems: ProjectItem[]) => {
     if (rawItems.length === 0) return;
 
-    // mark all as developing
     setItems(prev => prev.map(p => rawItems.some(r => r.id === p.id) ? { ...p, status: 'developing' } : p));
 
-    // Use higher concurrency (4) for bulk RAW processing
-    await runWithLimit(rawItems, 4, async (rawItem) => {
+    // Concurrency 2 keeps peak memory bounded on 30-100 MB Canon CR3 / Sony ARW / Nikon NEF files
+    await runWithLimit(rawItems, 2, async (rawItem) => {
       try {
         const file = await getRawFileForItem(rawItem);
+        const ext = (rawItem.fileExtension || getFileExtension(file.name) || 'raw').toLowerCase();
 
-        const developed = await developRawFile(file, {
-          prompt: "ACT AS RAW DEVELOPER. Recover highlights and shadows with natural tone mapping. Preserve skin tones and natural color science. Maintain all facial features, expressions, and subject identity exactly as captured. Apply professional white balance and exposure correction. IMAGE ONLY.",
-        });
+        if (isTauriRuntime()) {
+          // Native Rust LibRaw 0.21.3 (+ macOS ImageIO fallback for HEIC/newest cameras):
+          // 100% local, offline, 0 credits; full-res RAW stays in rawFileByIdRef for Export.
+          const rawBytes = new Uint8Array(await file.arrayBuffer());
+          const decoded = await decodePreviewJpegDesktop(rawBytes, 1600, ext);
+          const previewBlob = new Blob([decoded.jpegBytes], { type: 'image/jpeg' });
+          const previewUrl = URL.createObjectURL(previewBlob);
 
-        const historyItem: HistoryItem = {
-          id: Date.now().toString() + rawItem.id,
-          url: developed.developedUrl,
-          prompt: 'RAW development',
-          timestamp: Date.now(),
-          toolLabel: 'RAW develop'
-        };
-
-        // persist processed blob (legacy key + per-variant key)
-        const resp = await fetch(developed.developedUrl);
-        const blob = await resp.blob();
-        await StorageService.persistBlob(rawItem.id, 'proc', blob);
-        await StorageService.persistVariantBlob(rawItem.id, historyItem.id, blob);
-
-        setItems(prev => prev.map(p => {
-          if (p.id !== rawItem.id) return p;
-          const nextVariants = appendVariant(p.variants || [], p.originalUrl, {
-            id: historyItem.id,
-            kind: 'generative',
-            url: developed.developedUrl,
-            toolLabel: 'RAW develop',
-            prompt: historyItem.prompt,
-            recipe: p.recipe,
+          previewBytesCacheRef.current.set(previewUrl, {
+            bytes: decoded.jpegBytes,
+            width: decoded.width,
+            height: decoded.height,
           });
-          return {
-            ...p,
-            processedUrl: developed.developedUrl,
-            status: 'done',
-            history: [historyItem],
-            checkpoints: [historyItem],
-            variants: nextVariants,
-            activeVariantId: historyItem.id,
-          };
-        }));
+          await StorageService.persistBlob(rawItem.id, 'preview', previewBlob).catch(() => {});
+
+          setItems(prev => prev.map(p => {
+            if (p.id !== rawItem.id) return p;
+            const updatedVariants = (p.variants && p.variants.length > 0)
+              ? p.variants.map((v, idx) => (idx === 0 ? { ...v, url: previewUrl } : v))
+              : [createBaseVariant(previewUrl)];
+            return {
+              ...p,
+              originalUrl: previewUrl,
+              status: 'done',
+              variants: updatedVariants,
+              activeVariantId: updatedVariants[0].id,
+            };
+          }));
+          setStatusError(null);
+          return;
+        }
+
+        // Web fallback: ask backend /api/raw/preview (local server RAW decode, 0 AI credits)
+        try {
+          const preview = await previewRawFile(file);
+          const resp = await fetch(preview.jpegUrl);
+          const blob = await resp.blob();
+          const previewUrl = URL.createObjectURL(blob);
+          await StorageService.persistBlob(rawItem.id, 'preview', blob).catch(() => {});
+          setItems(prev => prev.map(p => {
+            if (p.id !== rawItem.id) return p;
+            const updatedVariants = (p.variants && p.variants.length > 0)
+              ? p.variants.map((v, idx) => (idx === 0 ? { ...v, url: previewUrl } : v))
+              : [createBaseVariant(previewUrl)];
+            return {
+              ...p,
+              originalUrl: previewUrl,
+              status: 'done',
+              variants: updatedVariants,
+              activeVariantId: updatedVariants[0].id,
+            };
+          }));
+          setStatusError(null);
+        } catch {
+          throw new Error(
+            `Camera RAW (.${ext.toUpperCase()}) requires the PhotoGenix desktop app (built-in LibRaw) or a server with dcraw + ImageMagick.`
+          );
+        }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "RAW development failed";
-        console.error("RAW Development Failed:", rawItem.id, err);
+        const msg = err instanceof Error ? err.message : "Could not decode RAW image";
+        console.error("RAW Decode Failed:", rawItem.id, err);
         setStatusError(msg);
         setItems(prev => prev.map(p => p.id === rawItem.id ? { ...p, status: 'error' } : p));
       }
     });
   }, [getRawFileForItem]);
 
-  /** Core file ingestion — used by both file dialog and drag-and-drop */
+  /** Core file ingestion — used by file dialog, folder picker, and drag-and-drop */
   const processFiles = useCallback(async (files: File[], type: MediaType) => {
-    if (files.length === 0) return;
+    const validFiles = type === 'image' ? files.filter(isSupportedPhotoFile) : files;
+    if (validFiles.length === 0) {
+      if (files.length > 0) {
+        setStatusError("No supported photo or camera RAW files found in selection.");
+      }
+      return;
+    }
     setViewState('app');
+    setStatusError(null);
 
     const newItems: ProjectItem[] = [];
+    const itemsNeedingNativeDecode: ProjectItem[] = [];
 
-    for (const file of files) {
+    for (const file of validFiles) {
       const id = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 11);
-      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      const ext = getFileExtension(file.name);
       const isRaw = RAW_EXTENSIONS.includes(ext);
+      const needsNativeDecode = isRaw || (isTauriRuntime() && NATIVE_PREVIEW_EXTENSIONS.includes(ext));
 
-      if (isRaw) rawFileByIdRef.current.set(id, file);
+      if (needsNativeDecode) rawFileByIdRef.current.set(id, file);
 
-      const originalUrl = URL.createObjectURL(file);
+      const originalUrl = needsNativeDecode ? '' : URL.createObjectURL(file);
       const baseVariant = createBaseVariant(originalUrl);
-      newItems.push({
+      const item: ProjectItem = {
         id,
         mediaType: type,
         originalUrl,
         processedUrl: null,
-        status: isRaw ? 'developing' : 'idle',
+        status: needsNativeDecode ? 'developing' : 'idle',
         history: [],
         checkpoints: [],
         variants: [baseVariant],
@@ -505,40 +562,55 @@ const App: React.FC = () => {
         recipe: createDefaultRecipe(),
         isRaw,
         fileExtension: ext,
-      });
+      };
+      newItems.push(item);
+      if (needsNativeDecode) itemsNeedingNativeDecode.push(item);
     }
 
     setItems(prev => [...prev, ...newItems]);
     setSelectedIds([newItems[0].id]);
     setSessionReady(true);
 
-    // Persist blobs to IndexedDB in background (non-blocking)
+    // Persist original blobs (including full-res RAWs) to IndexedDB in background
     Promise.all(
-      files.map((file, i) =>
+      validFiles.map((file, i) =>
         StorageService.persistBlob(newItems[i].id, 'orig', file).catch(err =>
           console.warn("Blob persist warning:", newItems[i].id, err)
         )
       )
     ).catch(() => {});
 
-    // Auto-develop RAW files in the background
-    const rawNewItems = newItems.filter(i => i.isRaw);
-    if (rawNewItems.length > 0) {
-      void autoDevelopRawItems(rawNewItems);
+    // Decode camera RAW / HEIC / TIFF locally via native Rust LibRaw (or web server fallback)
+    if (itemsNeedingNativeDecode.length > 0) {
+      void decodeNativeRawItems(itemsNeedingNativeDecode);
     }
-  }, [autoDevelopRawItems]);
+  }, [decodeNativeRawItems]);
 
-  const handleAddFile = async (type: MediaType) => {
+  const handleAddFile = useCallback(async (type: MediaType) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = type === 'image' ? 'image/*, .dng, .cr2, .cr3, .nef, .arw, .raf, .orf, .rw2, .pef' : 'video/*';
+    input.accept = type === 'image' ? PHOTO_ACCEPT_ATTR : 'video/*';
     input.multiple = true;
     input.onchange = (e) => {
       const files = Array.from((e.target as HTMLInputElement).files || []);
       processFiles(files, type);
     };
     input.click();
-  };
+  }, [processFiles]);
+
+  const handleAddFolder = useCallback(async () => {
+    const input = document.createElement('input') as HTMLInputElement & { webkitdirectory?: boolean };
+    input.type = 'file';
+    input.multiple = true;
+    input.webkitdirectory = true;
+    input.setAttribute('webkitdirectory', '');
+    input.setAttribute('directory', '');
+    input.onchange = (e) => {
+      const files = Array.from((e.target as HTMLInputElement).files || []);
+      processFiles(files, 'image');
+    };
+    input.click();
+  }, [processFiles]);
 
   // Drag-and-drop handlers
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -559,12 +631,15 @@ const App: React.FC = () => {
     setIsDragOver(false);
     const files = Array.from(e.dataTransfer.files);
     if (files.length > 0) {
-      const imageFiles = files.filter(f => !f.type.startsWith('video/'));
-      if (imageFiles.length < files.length) {
-        setStatusError("Video editing is coming soon — only photo files were imported.");
+      const imageFiles = files.filter(isSupportedPhotoFile);
+      const hadVideo = files.some(f => f.type.startsWith('video/'));
+      if (hadVideo) {
+        setStatusError("Video editing is coming soon — only photo and RAW files were imported.");
       }
       if (imageFiles.length > 0) {
         processFiles(imageFiles, 'image');
+      } else if (!hadVideo) {
+        setStatusError("Unsupported file type — drop JPEG, PNG, TIFF, WebP, HEIC, or camera RAW files.");
       }
     }
   }, [processFiles]);
@@ -812,14 +887,15 @@ const App: React.FC = () => {
       : currentItem.processedUrl || currentItem.originalUrl;
     const isCoordinateMode = sidebarMode === 'ai-tools' && activeTool === 'spot-heal-pro';
     const afterImage = isCoordinateMode ? baseAfter : (developPreviewUrl || baseAfter);
+    const isDevelopingRaw = currentItem.status === 'developing';
     return currentItem.mediaType === 'image' ? (
       <div className="w-full h-full p-6">
         <ComparisonSlider
           itemId={currentItem.id}
           beforeImage={currentItem.originalUrl}
           afterImage={afterImage}
-          isProcessing={isProcessing}
-          processingMessage={loadingMessage}
+          isProcessing={isProcessing || isDevelopingRaw}
+          processingMessage={isDevelopingRaw ? `Decoding ${currentItem.fileExtension?.toUpperCase() || 'RAW'} in 16-bit Rust engine…` : loadingMessage}
           isCoordinateMode={isCoordinateMode}
           onCoordinateSelect={handleCoordinateSelect}
           spotRadius={spotRadius}
@@ -1097,7 +1173,7 @@ const App: React.FC = () => {
           onSelect={handleSelect}
           onAddImage={() => handleAddFile('image')}
           onAddVideo={() => handleAddFile('video')}
-          onAddFolder={() => handleAddFile('image')}
+          onAddFolder={handleAddFolder}
           onRemove={(id) => {
             const removed = items.find((i) => i.id === id);
             if (removed) {
@@ -1136,6 +1212,20 @@ const App: React.FC = () => {
         sourceFilename={currentItem ? `photo_${currentItem.id.slice(0, 6)}.${currentItem.fileExtension || 'jpg'}` : 'photo.jpg'}
         variantLabel={currentItem?.variants?.find((v) => v.id === currentItem.activeVariantId)?.label || 'V1'}
         recipe={currentRecipe}
+        getFullResBytes={
+          currentItem &&
+          isTauriRuntime() &&
+          (!currentItem.activeVariantId || currentItem.activeVariantId === 'v0-original') &&
+          (currentItem.isRaw || NATIVE_PREVIEW_EXTENSIONS.includes(currentItem.fileExtension || ''))
+            ? async () => {
+                const file = await getRawFileForItem(currentItem);
+                return {
+                  bytes: new Uint8Array(await file.arrayBuffer()),
+                  fileExtension: currentItem.fileExtension,
+                };
+              }
+            : undefined
+        }
       />
 
       {isCreationOpen && <CreationModal isOpen={isCreationOpen} onClose={() => setIsCreationOpen(false)} onCreate={() => { }} isProcessing={isProcessing} imageCount={selectedIds.length} />}

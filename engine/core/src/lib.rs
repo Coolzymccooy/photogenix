@@ -5,8 +5,9 @@ pub mod recipe;
 
 pub use color::{apply_recipe_linear_rgb, linear_to_srgb, srgb_to_linear, white_balance_gains};
 pub use image_buf::{
-    compute_histogram, decode_image_bytes, export_jpeg, export_tiff16, render_linear16,
-    render_rgba8, render_rgba8_with_dims, EngineError, LinearImage16,
+    compute_histogram, decode_image_bytes, decode_image_bytes_for_preview, downscale_linear16,
+    export_jpeg, export_tiff16, render_linear16, render_rgba8, render_rgba8_with_dims,
+    EngineError, LinearImage16,
 };
 pub use local_ai::{LocalAiBackend, LocalAiCapability, LocalAiStatus, NoopLocalAiBackend};
 pub use recipe::{EditRecipe, ExportFormat, HistogramData, ImageInfo, RECIPE_SCHEMA_VERSION};
@@ -257,5 +258,20 @@ mod tests {
         let status = backend.status();
         assert_eq!(status.backend, "none");
         assert!(status.capabilities.is_empty());
+    }
+
+    #[test]
+    fn downscale_linear16_bounds_large_frames_cleanly() {
+        let big = LinearImage16 {
+            width: 400,
+            height: 600,
+            is_raw: true,
+            pixels: vec![24000u16; 400 * 600 * 3],
+        };
+        let scaled = downscale_linear16(&big, 150);
+        assert_eq!((scaled.width, scaled.height), (100, 150));
+        assert!(scaled.is_raw);
+        assert_eq!(scaled.pixels.len(), 100 * 150 * 3);
+        assert_eq!(scaled.pixels[0], 24000);
     }
 }

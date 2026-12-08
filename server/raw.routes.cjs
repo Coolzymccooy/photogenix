@@ -100,7 +100,7 @@ function createRawRouter({ callGeminiImage, hasBinary = defaultHasBinary, run = 
       },
     }),
     limits: {
-      fileSize: Number(process.env.MAX_UPLOAD_BYTES || 60 * 1024 * 1024),
+      fileSize: Number(process.env.MAX_UPLOAD_BYTES || 150 * 1024 * 1024),
     },
   });
 
@@ -147,7 +147,7 @@ function createRawRouter({ callGeminiImage, hasBinary = defaultHasBinary, run = 
     return ok(res, {
       ...diag,
       tmpDir: path.join(os.tmpdir(), "photogenix_raw"),
-      maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES || 60 * 1024 * 1024),
+      maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES || 150 * 1024 * 1024),
     });
   });
 
