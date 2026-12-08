@@ -20,6 +20,19 @@ export interface BrowserFilter {
   readonly pick: PickFilter;
   readonly tags: readonly ColorTag[];
   readonly search: string;
+  /** Exact keyword (case-insensitive); empty = any. */
+  readonly keyword?: string;
+  /** "Make Model" as shown in the filter list; empty = any. */
+  readonly camera?: string;
+  readonly lens?: string;
+}
+
+export function cameraName(item: ProjectItem): string | undefined {
+  const e = item.exif;
+  if (!e?.cameraModel) return undefined;
+  const make = e.cameraMake ?? '';
+  // Many models already start with the make ("Canon EOS R5").
+  return e.cameraModel.toLowerCase().startsWith(make.toLowerCase()) ? e.cameraModel : `${make} ${e.cameraModel}`.trim();
 }
 
 export const DEFAULT_FILTER: BrowserFilter = Object.freeze({ minRating: 0, pick: 'all', tags: [], search: '' });
@@ -43,11 +56,17 @@ export function matchesFilter(item: ProjectItem, f: BrowserFilter): boolean {
   if (f.pick === 'reject' && item.pick !== 'reject') return false;
   if (f.pick === 'unflagged' && item.pick) return false;
   if (f.tags.length > 0 && (!item.colorTag || !f.tags.includes(item.colorTag))) return false;
+  if (f.keyword && !(item.keywords ?? []).some((k) => k.toLowerCase() === f.keyword?.toLowerCase())) return false;
+  if (f.camera && cameraName(item) !== f.camera) return false;
+  if (f.lens && item.exif?.lens !== f.lens) return false;
   const q = f.search.trim().toLowerCase();
-  if (q && !(item.fileName ?? '').toLowerCase().includes(q)) return false;
+  if (q) {
+    const haystack = [item.fileName, item.caption, ...(item.keywords ?? [])].filter(Boolean).join(' ').toLowerCase();
+    if (!haystack.includes(q)) return false;
+  }
   return true;
 }
 
 export function isFilterActive(f: BrowserFilter): boolean {
-  return f.minRating > 0 || f.pick !== 'all' || f.tags.length > 0 || f.search.trim() !== '';
+  return f.minRating > 0 || f.pick !== 'all' || f.tags.length > 0 || f.search.trim() !== '' || Boolean(f.keyword || f.camera || f.lens);
 }

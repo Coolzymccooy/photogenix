@@ -60,6 +60,19 @@ export interface ProjectItem {
   rating?: number;
   colorTag?: 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'pink' | 'purple';
   pick?: 'pick' | 'reject';
+  /** Release 3 catalog fields (services/catalog/types.ts). */
+  projectId?: string;
+  exif?: import('./services/catalog/types').ExifSummary;
+  keywords?: readonly string[];
+  caption?: string;
+  creator?: string;
+  copyright?: string;
+  /** 64-bit difference hash of the thumbnail as 16 hex characters, for similarity grouping. */
+  dhash?: string;
+  /** Relative sharpness (variance of the Laplacian on a 256 px thumbnail). */
+  sharpness?: number;
+  /** Set when moved to the trash; restore clears it. */
+  trashedAt?: number;
   // Added saved property to fix type error in components/SavedGallery.tsx
   saved?: boolean;
 }
