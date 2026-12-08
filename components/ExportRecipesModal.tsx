@@ -6,6 +6,8 @@ import {
   type ExportRecipeConfig,
 } from '../services/developPresets';
 import { exportImageUnified } from '../services/engineClient';
+import { injectXmpIntoJpeg, sidecarNameFor } from '../services/catalog/xmp';
+import { saveFiles } from '../services/saveFile';
 import { Button } from './ui/Button';
 import { X, Download } from 'lucide-react';
 
@@ -17,6 +19,12 @@ interface ExportRecipesModalProps {
   variantLabel: string;
   recipe: EditRecipe;
   getFullResBytes?: () => Promise<{ bytes: Uint8Array; fileExtension?: string } | null>;
+  /** XMP packet with the photo's metadata (Export › Metadata), embedded into JPEGs when set. */
+  xmpPacket?: string;
+  /** Also save an .xmp sidecar next to each export. */
+  writeSidecar?: boolean;
+  /** Embed the packet into exported JPEGs. */
+  embedXmp?: boolean;
 }
 
 export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
@@ -27,6 +35,9 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
   variantLabel,
   recipe,
   getFullResBytes,
+  xmpPacket,
+  writeSidecar = false,
+  embedXmp = false,
 }) => {
   const [recipes, setRecipes] = useState<ExportRecipeConfig[]>(() =>
     DEFAULT_EXPORT_RECIPES.map((r) => ({ ...r }))
@@ -81,17 +92,19 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
           fileExtension
         );
         const mime = rec.format === 'tiff16' ? 'image/tiff' : 'image/jpeg';
-        const blob = new Blob([exported], { type: mime });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = formatExportFilename(
+        const withMeta = embedXmp && xmpPacket && rec.format !== 'tiff16' ? injectXmpIntoJpeg(exported, xmpPacket) : exported;
+        const name = formatExportFilename(
           rec.namingPattern,
           { job: jobName, filename: sourceFilename, variant: variantLabel, seq: i + 1 },
           rec.format
         );
-        a.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+        const files = [{ name, blob: new Blob([withMeta as Uint8Array<ArrayBuffer>], { type: mime }) }];
+        if (writeSidecar && xmpPacket) files.push({ name: sidecarNameFor(name), blob: new Blob([xmpPacket], { type: 'application/rdf+xml' }) });
+        const saved = await saveFiles(files, name.replace(/\.[^.]+$/, '.zip'));
+        if (!saved) {
+          setStatusMessage('Export cancelled');
+          return;
+        }
       }
 
       setStatusMessage(`Exported ${enabledRecipes.length} file${enabledRecipes.length === 1 ? '' : 's'}`);

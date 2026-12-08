@@ -17,6 +17,7 @@ export interface StudioKeyActions {
   toggleGrid: () => void;
   toggleClipping: () => void;
   cull: () => void;
+  trashSelection: () => void;
   reset: () => void;
   rotate: (dir: 1 | -1) => void;
   zoomStep: (dir: 1 | -1) => void;
@@ -134,6 +135,11 @@ export function useStudioKeys(actions: StudioKeyActions): void {
           if ((e.target as HTMLElement | null)?.closest('button')) return;
           e.preventDefault();
           a.toggleFit();
+          return;
+        case 'Delete':
+        case 'Backspace':
+          e.preventDefault();
+          a.trashSelection();
           return;
         case 'y':
         case 'Y':

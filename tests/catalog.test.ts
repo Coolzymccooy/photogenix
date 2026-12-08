@@ -99,6 +99,11 @@ describe('similarity groups', () => {
     expect(groups[0].bestId).toBe('b');
   });
 
+  it('groups look-alikes that are not next to each other', () => {
+    const groups = groupSimilar([item('a', { dhash: '0000000000000000' }), item('b', { dhash: 'ffffffffffffffff' }), item('c', { dhash: '0000000000000001' })]);
+    expect(groups.map((g) => g.itemIds)).toEqual([['a', 'c'], ['b']]);
+  });
+
   it('bursts tolerate more difference', () => {
     const t = (s: number) => new Date(Date.UTC(2026, 0, 1, 12, 0, s)).toISOString();
     const a = item('a', { dhash: '0000000000000000', exif: { capturedAt: t(0) } });

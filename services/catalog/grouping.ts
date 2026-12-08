@@ -1,6 +1,6 @@
 /**
- * Similarity groups for the cull view (Capture One-style "similar" stacks): consecutive photos join a group when
- * their difference hashes are close, or when they were shot as a burst seconds apart and still look alike.
+ * Similarity groups for the cull view (Capture One-style "similar" stacks): photos join a group when their
+ * difference hashes are close, or when they were shot as a burst seconds apart and still look alike.
  */
 import type { ProjectItem } from '../../types';
 import { hamming } from './imageAnalysis';
@@ -40,13 +40,26 @@ function bestOf(items: readonly ProjectItem[]): string {
   return items.reduce((best, it) => ((it.sharpness ?? -1) > (best.sharpness ?? -1) ? it : best), items[0]).id;
 }
 
-/** Groups items in their given order; an item joins the current group if it resembles any member. */
+/**
+ * Groups look-alike photos across the whole list (single linkage: a photo joins a group if it resembles any member).
+ * Groups keep the order of their first photo; members keep list order. O(n²) hash comparisons: ~4 M for 2 000 photos.
+ */
 export function groupSimilar(items: readonly ProjectItem[], o: SimilarityOptions = DEFAULT_SIMILARITY): readonly SimilarityGroup[] {
-  const groups: ProjectItem[][] = [];
-  for (const item of items) {
-    const current = groups[groups.length - 1];
-    if (current && current.some((m) => isSimilar(m, item, o))) current.push(item);
-    else groups.push([item]);
+  const parent = items.map((_, i) => i);
+  const find = (i: number): number => {
+    let r = i;
+    while (parent[r] !== r) r = parent[r];
+    return r;
+  };
+  for (let i = 0; i < items.length; i += 1) {
+    for (let j = i + 1; j < items.length; j += 1) {
+      if (find(i) !== find(j) && isSimilar(items[i], items[j], o)) parent[find(j)] = find(i);
+    }
   }
-  return groups.map((g) => ({ id: g[0].id, itemIds: g.map((i) => i.id), bestId: bestOf(g) }));
+  const buckets = new Map<number, ProjectItem[]>();
+  items.forEach((item, i) => {
+    const root = find(i);
+    buckets.set(root, [...(buckets.get(root) ?? []), item]);
+  });
+  return [...buckets.values()].map((g) => ({ id: g[0].id, itemIds: g.map((i) => i.id), bestId: bestOf(g) }));
 }

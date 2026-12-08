@@ -17,12 +17,12 @@ import type { HistogramData } from '../../services/generated/HistogramData';
 import type { AdjustmentGroupId } from '../../services/developPresets';
 import { getParam, withParam } from '../../services/controls/paramRegistry';
 import type { ProjectItem } from '../../types';
-import type { BrowserFilter } from '../../services/library';
 import { TABS, toolsForTab, type TabId, type ToolDef } from './toolCatalog';
 import { Tool } from './Tool';
 import { SliderRow } from './controls';
 import { CopyApplyBody, CropBody, HistogramBody, PresetsBody, RotationButtons } from './toolBodies';
-import { FiltersBody, FoldersBody, MetadataBody } from './libraryBodies';
+import { CollectionsBody, FiltersBody, KeywordsBody, MetadataBody, ProjectsBody } from './libraryTools';
+import { ExportMetadataBody, GridBody, HotFolderBody, ImportBody, NavigatorBody, type R3Props } from './r3Bodies';
 
 const TAB_ICONS: Record<TabId, React.ComponentType<{ size?: number }>> = {
   library: FolderOpen,
@@ -65,15 +65,12 @@ export interface ToolPanelProps {
   itemCount: number;
   selectedCount: number;
   hasCopied: boolean;
-  filter: BrowserFilter;
-  onFilterChange: (f: BrowserFilter) => void;
   onChangeRecipe: (next: EditRecipe, commit: boolean) => void;
   onCopy: () => void;
   onApplyCopied: (groups: readonly AdjustmentGroupId[], toAll: boolean) => void;
-  onAddImage: () => void;
-  onAddFolder: () => void;
-  onAddVideo: () => void;
   onOpenExport: () => void;
+  onExportXmp: () => void;
+  r3: R3Props;
   generateTools: React.ReactNode;
 }
 
@@ -145,11 +142,25 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
       case 'crop':
         return <CropBody recipe={recipe} sourceAspect={props.sourceAspect} onChange={(r) => onChangeRecipe(r, true)} />;
       case 'library-folders':
-        return <FoldersBody onAddImage={props.onAddImage} onAddFolder={props.onAddFolder} onAddVideo={props.onAddVideo} count={props.itemCount} />;
+        return <ImportBody p={props.r3} count={props.itemCount} />;
+      case 'library-projects':
+        return <ProjectsBody />;
+      case 'library-collections':
+        return <CollectionsBody />;
       case 'library-filters':
-        return <FiltersBody filter={props.filter} onChange={props.onFilterChange} />;
+        return <FiltersBody />;
+      case 'library-keywords':
+        return <KeywordsBody />;
       case 'metadata':
-        return <MetadataBody item={props.currentItem} size={props.imageSize} />;
+        return <MetadataBody size={props.imageSize} onExportXmp={props.onExportXmp} />;
+      case 'hot-folder':
+        return <HotFolderBody p={props.r3} />;
+      case 'grid':
+        return <GridBody p={props.r3} />;
+      case 'navigator':
+        return <NavigatorBody p={props.r3} />;
+      case 'export-metadata':
+        return <ExportMetadataBody p={props.r3} />;
       case 'generate':
         return props.generateTools;
       case 'export':

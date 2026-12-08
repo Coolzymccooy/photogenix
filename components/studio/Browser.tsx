@@ -1,6 +1,6 @@
 /** Right-hand browser (spec §7): thumbnails with variant badge, stars, colour tag, pick flag and file name. */
 import React, { useState } from 'react';
-import { Check, Plus, Search, X } from 'lucide-react';
+import { Check, Plus, Search, Undo2, X } from 'lucide-react';
 import type { ProjectItem } from '../../types';
 import type { BrowserFilter } from '../../services/library';
 import { isFilterActive } from '../../services/library';
@@ -14,8 +14,12 @@ interface BrowserProps {
   onFilterChange: (f: BrowserFilter) => void;
   onSelect: (id: string, multi: boolean) => void;
   onRate: (id: string, rating: number) => void;
+  /** Moves to the trash, or restores when the browser shows the trash. */
   onRemove: (id: string) => void;
   onAdd: () => void;
+  inTrash?: boolean;
+  /** Permanently deletes everything in the trash (two clicks). */
+  onEmptyTrash?: () => void;
 }
 
 function thumbUrl(item: ProjectItem): string {
@@ -60,7 +64,8 @@ const Stars: React.FC<{ rating: number; onRate: (r: number) => void }> = ({ rati
   </span>
 );
 
-export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, filter, onFilterChange, onSelect, onRate, onRemove, onAdd }) => {
+export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, filter, onFilterChange, onSelect, onRate, onRemove, onAdd, inTrash = false, onEmptyTrash }) => {
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
   const currentIndex = visible.findIndex((i) => i.id === selectedIds[0]);
   const [searching, setSearching] = useState(false);
   return (
@@ -79,6 +84,26 @@ export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, f
           <Plus size={15} />
         </IconButton>
       </div>
+      {inTrash && visible.length > 0 && onEmptyTrash && (
+        <div className="px-1.5 pt-1.5">
+          <button
+            type="button"
+            className={`pg-chip-btn w-full ${confirmEmpty ? 'text-danger-text' : ''}`}
+            onClick={() => {
+              if (!confirmEmpty) {
+                setConfirmEmpty(true);
+                return;
+              }
+              setConfirmEmpty(false);
+              onEmptyTrash();
+            }}
+            onBlur={() => setConfirmEmpty(false)}
+            title="Deletes these photos and their edits permanently"
+          >
+            {confirmEmpty ? `Delete ${visible.length} forever` : 'Empty trash'}
+          </button>
+        </div>
+      )}
       {searching && (
         <div className="px-1.5 pt-1.5">
           <input
@@ -125,12 +150,12 @@ export const Browser: React.FC<BrowserProps> = ({ items, visible, selectedIds, f
               </button>
               <button
                 type="button"
-                aria-label="Remove from session"
-                title="Remove from session"
+                aria-label={inTrash ? 'Restore' : 'Move to trash'}
+                title={inTrash ? 'Restore' : 'Move to trash (Delete)'}
                 className="pg-icon-btn absolute top-1 left-1 opacity-0 group-hover:opacity-100 focus:opacity-100 bg-ground"
                 onClick={() => onRemove(item.id)}
               >
-                <X size={13} />
+                {inTrash ? <Undo2 size={13} /> : <X size={13} />}
               </button>
               <div className="pg-cell-meta">
                 <Stars rating={item.rating ?? 0} onRate={(r) => onRate(item.id, r)} />

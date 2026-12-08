@@ -6,6 +6,15 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayo
 import { Minus, Plus } from 'lucide-react';
 import { IconButton, Segmented, ValueOverlay } from './controls';
 import { clippingMask, loadPixels, readPixel, type PixelSource } from './pixels';
+import type { GridType } from './r3Bodies';
+
+/** Grid line positions (fractions) per grid type. */
+export function gridLines(type: GridType): readonly number[] {
+  if (type === 'golden') return [0.382, 0.618];
+  if (type === 'quarters') return [0.25, 0.5, 0.75];
+  if (type === 'eighths') return [1, 2, 3, 4, 5, 6, 7].map((i) => i / 8);
+  return [1 / 3, 2 / 3];
+}
 
 export type CompareMode = 'after' | 'split' | 'side';
 export type ZoomLevel = 'fit' | number;
@@ -14,6 +23,8 @@ export type ViewerGesture = 'none' | 'zoom' | 'crop' | 'straighten';
 
 export interface ViewerHandle {
   zoomStep: (dir: 1 | -1) => void;
+  /** Centres the view on an image point (navigator click). Zooms to 100 % first when fitted. */
+  centerOn: (fx: number, fy: number) => void;
 }
 
 export interface CropRect {
@@ -39,6 +50,9 @@ interface ViewerProps {
   onZoomChange: (z: ZoomLevel) => void;
   panEnabled: boolean;
   showGrid: boolean;
+  gridType?: GridType;
+  /** Visible part of the image in 0..1 fractions while zoomed; null when the whole image is visible. */
+  onViewChange?: (rect: { x0: number; y0: number; x1: number; y1: number } | null) => void;
   showClipping: boolean;
   healMode: boolean;
   healRadius: number;
@@ -116,7 +130,9 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
   }, [afterUrl, showClipping]);
 
   // Re-centre when fitting or when a different photo loads; preview re-renders while editing keep the pan.
-  useEffect(() => setPan({ x: 0, y: 0 }), [p.zoom === 'fit', p.beforeUrl]);
+  useEffect(() => {
+    setPan({ x: 0, y: 0 });
+  }, [p.zoom === 'fit', p.beforeUrl]);
 
   const pad = 16;
   const sideBySide = p.compare === 'side';
@@ -207,7 +223,26 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
     window.requestAnimationFrame(() => setPan({ x: natural.w * s2 * (0.5 - fx), y: natural.h * s2 * (0.5 - fy) }));
   };
 
-  useImperativeHandle(ref, () => ({ zoomStep: stepZoom }));
+  const centerOn = (fx: number, fy: number) => {
+    if (!natural) return;
+    const s2 = p.zoom === 'fit' ? 1 : scale;
+    if (p.zoom === 'fit') p.onZoomChange(1);
+    window.requestAnimationFrame(() => setPan({ x: natural.w * s2 * (0.5 - fx), y: natural.h * s2 * (0.5 - fy) }));
+  };
+
+  useImperativeHandle(ref, () => ({ zoomStep: stepZoom, centerOn }));
+
+  // Report the visible region for the navigator.
+  const { onViewChange } = p;
+  useEffect(() => {
+    if (!onViewChange) return;
+    if (!natural || dispW === 0 || (dispW <= boxW && dispH <= stage.h)) {
+      onViewChange(null);
+      return;
+    }
+    const clamp = (v: number) => Math.min(1, Math.max(0, v));
+    onViewChange({ x0: clamp(-left / dispW), y0: clamp(-top / dispH), x1: clamp((boxW - left) / dispW), y1: clamp((stage.h - top) / dispH) });
+  }, [onViewChange, natural, dispW, dispH, left, top, boxW, stage.h]);
 
   const finishGesture = (e: React.PointerEvent) => {
     const d = drag.current;
@@ -326,10 +361,10 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
             )}
             {p.showGrid && (
               <div className="absolute pointer-events-none" style={{ left: sideBySide ? boxW + left : left, top, width: dispW, height: dispH }} aria-hidden="true">
-                {[1, 2].map((i) => (
-                  <React.Fragment key={i}>
-                    <span className="absolute inset-x-0 h-px bg-line-strong" style={{ top: `${(i * 100) / 3}%` }} />
-                    <span className="absolute inset-y-0 w-px bg-line-strong" style={{ left: `${(i * 100) / 3}%` }} />
+                {gridLines(p.gridType ?? 'thirds').map((f) => (
+                  <React.Fragment key={f}>
+                    <span className="absolute inset-x-0 h-px bg-line-strong" style={{ top: `${f * 100}%` }} />
+                    <span className="absolute inset-y-0 w-px bg-line-strong" style={{ left: `${f * 100}%` }} />
                   </React.Fragment>
                 ))}
               </div>

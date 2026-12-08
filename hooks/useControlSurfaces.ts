@@ -46,7 +46,9 @@ export function useControlSurfaces(recipe: EditRecipe, onEvent: (e: SurfaceEvent
   const state = useRef({ bindings, learn, onEvent });
   state.current = { bindings, learn, onEvent };
 
-  useEffect(() => saveBindings(bindings), [bindings]);
+  useEffect(() => {
+    saveBindings(bindings);
+  }, [bindings]);
 
   const handle = useCallback((m: MidiInput) => {
     const address = controlAddress(m);

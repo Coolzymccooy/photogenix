@@ -22,6 +22,18 @@ import { Browser } from './components/studio/Browser';
 import { Viewer, type CompareMode, type CropRect, type ViewerGesture, type ViewerHandle, type ZoomLevel } from './components/studio/Viewer';
 import { SurfacesDialog } from './components/studio/SurfacesDialog';
 import { ResizeHandle } from './components/studio/ResizeHandle';
+import { CullView } from './components/cull/CullView';
+import type { ExportMetadataOptions, GridType, R3Props, ViewRect } from './components/studio/r3Bodies';
+import { LibraryContext, useLibraryState } from './hooks/useLibrary';
+import { applyPortable, toPortable, DEFAULT_PROJECT_ID } from './services/catalog/catalog';
+import { readImportMetadata, readSidecars, baseKey, isSidecar } from './services/catalog/importMetadata';
+import { analyseImageUrl } from './services/catalog/imageAnalysis';
+import { buildXmpSidecar, sidecarNameFor } from './services/catalog/xmp';
+import { captureLine } from './services/catalog/exif';
+import { indexByFileName, matchPhoto, readLightroomCatalog } from './services/catalog/lrcat';
+import { isHotFolderSupported, startHotFolder, type HotFolderHandle } from './services/hotFolder';
+import { saveFiles } from './services/saveFile';
+import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { announceValue } from './components/studio/controls';
 import { CURSOR_TOOLS, type CursorToolId } from './components/studio/cursorTools';
 import { TABS, type TabId } from './components/studio/toolCatalog';
@@ -33,12 +45,9 @@ import { neutralWhiteBalance } from './services/controls/whiteBalancePicker';
 import { displayToSource } from './services/controls/geometry';
 import type { SurfaceEvent } from './services/controls/surfaceMapping';
 import {
-  DEFAULT_FILTER,
-  matchesFilter,
   setColorTag,
   setPick,
   setRating,
-  type BrowserFilter,
   type ColorTag,
   type PickState,
 } from './services/library';
@@ -157,6 +166,9 @@ const App: React.FC = () => {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [items, setItems] = useState<ProjectItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const lib = useLibraryState({ items, setItems, selectedIds });
+  const activeProjectIdRef = useRef(lib.catalog.activeProjectId);
+  activeProjectIdRef.current = lib.catalog.activeProjectId;
   const [activeTool, setActiveTool] = useState<ToolType>('super-engine');
   const [isProcessing, setIsProcessing] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
@@ -177,7 +189,6 @@ const App: React.FC = () => {
   const [cursorTool, setCursorTool] = useState<CursorToolId>('pan');
   const [compare, setCompare] = useState<CompareMode>('after');
   const [zoom, setZoom] = useState<ZoomLevel>('fit');
-  const [filter, setFilter] = useState<BrowserFilter>(DEFAULT_FILTER);
   const [imageSize, setImageSize] = useState<{ w: number; h: number } | null>(null);
   const [isSurfacesOpen, setIsSurfacesOpen] = useState(false);
   const [layout, setLayout] = useState<{ panel: number; browser: number }>(() => {
@@ -193,6 +204,21 @@ const App: React.FC = () => {
   }, [layout]);
   const [showExposureWarning, setShowExposureWarning] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
+  const [gridType, setGridType] = useState<GridType>('thirds');
+  const [viewRect, setViewRect] = useState<ViewRect | null>(null);
+  const [isCullOpen, setIsCullOpen] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [hotFolder, setHotFolder] = useState<HotFolderHandle | null>(null);
+  const [exportMeta, setExportMeta] = useState<ExportMetadataOptions>(() => {
+    try {
+      return { embed: true, sidecar: false, ...(JSON.parse(localStorage.getItem('pg.export.meta.v1') ?? '{}') as Partial<ExportMetadataOptions>) };
+    } catch {
+      return { embed: true, sidecar: false };
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('pg.export.meta.v1', JSON.stringify(exportMeta));
+  }, [exportMeta]);
   const [copiedRecipe, setCopiedRecipe] = useState<EditRecipe | null>(null);
 
   const [recipeHistories, setRecipeHistories] = useState<Record<string, RecipeHistory>>({});
@@ -587,7 +613,8 @@ const App: React.FC = () => {
 
   /** Core file ingestion — used by file dialog, folder picker, and drag-and-drop */
   const processFiles = useCallback(async (files: File[], type: MediaType) => {
-    const validFiles = type === 'image' ? files.filter(isSupportedPhotoFile) : files;
+    const sidecars = type === 'image' ? await readSidecars(files) : new Map();
+    const validFiles = type === 'image' ? files.filter((f) => isSupportedPhotoFile(f) && !isSidecar(f)) : files;
     if (validFiles.length === 0) {
       if (files.length > 0) {
         setStatusError("No supported photo or camera RAW files found in selection.");
@@ -625,6 +652,7 @@ const App: React.FC = () => {
         fileExtension: ext,
         fileName: file.name,
         importedAt: Date.now() + newItems.length,
+        projectId: activeProjectIdRef.current,
       };
       newItems.push(item);
       if (needsNativeDecode) itemsNeedingNativeDecode.push(item);
@@ -633,6 +661,21 @@ const App: React.FC = () => {
     setItems(prev => [...prev, ...newItems]);
     setSelectedIds([newItems[0].id]);
     setSessionReady(true);
+
+    // EXIF, embedded XMP and sidecars (IMG_0001.xmp next to IMG_0001.CR3) arrive a moment after the photos.
+    void Promise.all(validFiles.map((file) => readImportMetadata(file, sidecars.get(baseKey(file.name))))).then((metas) => {
+      const byId = new Map(newItems.map((it, i) => [it.id, metas[i]]));
+      setItems((prev) =>
+        prev.map((p) => {
+          const m = byId.get(p.id);
+          if (!m) return p;
+          const withExif = m.exif ? { ...p, exif: m.exif } : p;
+          return m.meta ? applyPortable(withExif, m.meta) : withExif;
+        }),
+      );
+      const paired = validFiles.filter((f) => sidecars.has(baseKey(f.name))).length;
+      setImportStatus(`${validFiles.length} photos${paired ? `, ${paired} sidecars` : ''}`);
+    });
 
     // Persist original blobs (including full-res RAWs) to IndexedDB in background
     Promise.all(
@@ -694,12 +737,12 @@ const App: React.FC = () => {
     setIsDragOver(false);
     const files = Array.from(e.dataTransfer.files);
     if (files.length > 0) {
-      const imageFiles = files.filter(isSupportedPhotoFile);
+      const imageFiles = files.filter((f) => isSupportedPhotoFile(f) || isSidecar(f));
       const hadVideo = files.some(f => f.type.startsWith('video/'));
       if (hadVideo) {
         setStatusError("Video editing is coming soon — only photo and RAW files were imported.");
       }
-      if (imageFiles.length > 0) {
+      if (imageFiles.some((f) => !isSidecar(f))) {
         processFiles(imageFiles, 'image');
       } else if (!hadVideo) {
         setStatusError("Unsupported file type — drop JPEG, PNG, TIFF, WebP, HEIC, or camera RAW files.");
@@ -925,7 +968,88 @@ const App: React.FC = () => {
 
   /* ---------------- studio shell wiring (docs/studio-shell-spec.md) ---------------- */
 
-  const visibleItems = useMemo(() => items.filter((i) => matchesFilter(i, filter)), [items, filter]);
+  const visibleItems = lib.visible;
+
+  /* ---------------- Release 3: analysis, Lightroom import, hot folder, XMP export ---------------- */
+
+  // Similarity hash and sharpness for every photo, one at a time in the background.
+  const analysingRef = useRef(false);
+  const analysisFailedRef = useRef(new Set<string>());
+  const pendingAnalysis = useMemo(
+    () => items.filter((i) => i.mediaType === 'image' && !i.dhash && i.originalUrl && !analysisFailedRef.current.has(i.id)),
+    [items],
+  );
+  useEffect(() => {
+    const next = pendingAnalysis[0];
+    if (!next || analysingRef.current) return;
+    analysingRef.current = true;
+    analyseImageUrl(next.processedUrl || next.originalUrl)
+      .then((a) => setItems((prev) => prev.map((p) => (p.id === next.id ? { ...p, dhash: a.dhash, sharpness: a.sharpness } : p))))
+      .catch((err) => {
+        console.warn('[photogenix-analysis] skipped', next.fileName, err);
+        analysisFailedRef.current.add(next.id);
+        setItems((prev) => [...prev]);
+      })
+      .finally(() => {
+        analysingRef.current = false;
+      });
+  }, [pendingAnalysis]);
+
+  const handleImportLightroom = useCallback(() => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.lrcat';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        const cat = await readLightroomCatalog(new Uint8Array(await file.arrayBuffer()), { locateWasm: () => sqlWasmUrl });
+        const index = indexByFileName(cat);
+        const hits = new Map(
+          itemsForFlushRef.current
+            .filter((p) => (p.projectId ?? DEFAULT_PROJECT_ID) === activeProjectIdRef.current && p.fileName)
+            .flatMap((p) => {
+              const hit = matchPhoto(index, p.fileName ?? '');
+              return hit ? [[p.id, hit.meta] as const] : [];
+            }),
+        );
+        setItems((prev) => prev.map((p) => (hits.has(p.id) ? applyPortable(p, hits.get(p.id) ?? {}) : p)));
+        setImportStatus(`Lightroom ${hits.size} of ${cat.photos.length}`);
+      } catch (err) {
+        console.error('[photogenix-lrcat] import failed', err);
+        setStatusError(err instanceof Error && err.message === 'Not a Lightroom catalog' ? 'Not a Lightroom catalog' : 'Could not read that catalog');
+      }
+    };
+    input.click();
+  }, []);
+
+  const startHot = useCallback(async () => {
+    const handle = await startHotFolder(
+      (files) => void processFiles(files, 'image'),
+      (message) => setStatusError(message),
+    );
+    if (handle) setHotFolder(handle);
+  }, [processFiles]);
+
+  const stopHot = useCallback(() => {
+    hotFolder?.stop();
+    setHotFolder(null);
+  }, [hotFolder]);
+
+  useEffect(() => () => hotFolder?.stop(), [hotFolder]);
+
+  const handleExportXmp = useCallback(async () => {
+    const files = lib.selected.map((it) => ({
+      name: sidecarNameFor(it.fileName ?? `${it.id}.jpg`),
+      blob: new Blob([buildXmpSidecar(toPortable(it), it.recipe)], { type: 'application/rdf+xml' }),
+    }));
+    try {
+      await saveFiles(files, 'PhotoGenix_sidecars.zip');
+    } catch (err) {
+      console.error('[photogenix-xmp] export failed', err);
+      setStatusError('Could not save sidecars');
+    }
+  }, [lib.selected]);
 
   // When a filter hides the photo being edited, move to the first photo still shown.
   useEffect(() => {
@@ -1095,7 +1219,7 @@ const App: React.FC = () => {
   }, [surfaces.simulate]);
 
   useStudioKeys({
-    enabled: viewState === 'app' && !isExportOpen && !isReviewOpen && !isSurfacesOpen,
+    enabled: viewState === 'app' && !isExportOpen && !isReviewOpen && !isSurfacesOpen && !isCullOpen,
     setCursorTool: selectCursorTool,
     rate: (r) => updateSelected((p) => (r === 0 ? { ...p, rating: 0 } : setRating(p, r))),
     tag: (t: ColorTag) => updateSelected((p) => setColorTag(p, t)),
@@ -1106,7 +1230,8 @@ const App: React.FC = () => {
     setTab,
     toggleGrid: () => setShowGrid((v) => !v),
     toggleClipping: () => setShowExposureWarning((v) => !v),
-    cull: () => setIsReviewOpen(true),
+    cull: () => setIsCullOpen(true),
+    trashSelection: () => (lib.scope.kind === 'trash' ? lib.restoreSelection() : lib.trashSelection()),
     reset: handleRecipeReset,
     rotate: (dir) => updateCurrentRecipe({ ...currentRecipe, rotate_90_steps: (currentRecipe.rotate_90_steps + (dir > 0 ? 1 : 3)) % 4 }, true),
     zoomStep: (dir) => viewerRef.current?.zoomStep(dir),
@@ -1162,10 +1287,22 @@ const App: React.FC = () => {
         currentItem.fileName ?? currentItem.id.slice(0, 8),
         (currentItem.fileExtension ?? '').toUpperCase(),
         imageSize ? `${imageSize.w} × ${imageSize.h}` : '',
+        ...captureLine(currentItem.exif),
         `${currentItem.rating ?? 0}★`,
       ].filter(Boolean)
     : ['No photo'];
-  const captureInfo = currentItem && liveHistogram ? [`Shadow clip ${liveHistogram.clipped_shadows}`] : [];
+  const captureInfo = currentItem ? captureLine(currentItem.exif).slice(0, 3) : [];
+  const r3Props: R3Props = {
+    onAddImage: () => handleAddFile('image'),
+    onAddFolder: handleAddFolder,
+    onAddVideo: () => handleAddFile('video'),
+    onImportLightroom: handleImportLightroom,
+    importStatus,
+    hotFolder: { supported: isHotFolderSupported(), folderName: hotFolder?.folderName ?? null, start: () => void startHot(), stop: stopHot },
+    grid: { type: gridType, onType: setGridType, shown: showGrid, onShown: setShowGrid },
+    navigator: { imageUrl: afterUrl, view: viewRect, onCenter: (fx, fy) => viewerRef.current?.centerOn(fx, fy) },
+    exportMeta: { value: exportMeta, onChange: setExportMeta },
+  };
 
   const emptyState = (
     <button
@@ -1233,6 +1370,7 @@ const App: React.FC = () => {
   }
 
   return (
+    <LibraryContext.Provider value={lib}>
     <div
       className={`pg-shell ${focusView ? 'is-focus' : ''}`}
       style={{ '--pg-panel-w': `${layout.panel}px`, '--pg-browser-w': `${layout.browser}px` } as React.CSSProperties}
@@ -1252,7 +1390,7 @@ const App: React.FC = () => {
           promptOpen={isPromptBarOpen}
           onImport={() => handleAddFile('image')}
           onExport={() => setIsExportOpen(true)}
-          onCull={() => setIsReviewOpen(true)}
+          onCull={() => setIsCullOpen(true)}
           onUndo={handleRecipeUndo}
           onRedo={handleRecipeRedo}
           onReset={handleRecipeReset}
@@ -1274,18 +1412,15 @@ const App: React.FC = () => {
             sourceAspect={sourceAspect}
             currentItem={currentItem ?? null}
             imageSize={imageSize}
-            itemCount={items.length}
+            itemCount={lib.projectItems.filter((i) => !i.trashedAt).length}
             selectedCount={selectedIds.length}
             hasCopied={copiedRecipe !== null}
-            filter={filter}
-            onFilterChange={setFilter}
             onChangeRecipe={updateCurrentRecipe}
             onCopy={() => setCopiedRecipe({ ...currentRecipe })}
             onApplyCopied={handleApplyCopiedAdjustments}
-            onAddImage={() => handleAddFile('image')}
-            onAddFolder={handleAddFolder}
-            onAddVideo={() => handleAddFile('video')}
             onOpenExport={() => setIsExportOpen(true)}
+            onExportXmp={() => void handleExportXmp()}
+            r3={r3Props}
             generateTools={generateTools}
           />
         )}
@@ -1335,6 +1470,8 @@ const App: React.FC = () => {
               onZoomChange={setZoom}
               panEnabled={cursorTool === 'pan'}
               showGrid={showGrid}
+              gridType={gridType}
+              onViewChange={setViewRect}
               showClipping={showExposureWarning}
               healMode={healMode}
               healRadius={spotRadius}
@@ -1363,15 +1500,17 @@ const App: React.FC = () => {
         </main>
         {showBrowser && !focusView && (
           <Browser
-            items={items}
+            items={lib.projectItems.filter((i) => !i.trashedAt)}
             visible={visibleItems}
             selectedIds={selectedIds}
-            filter={filter}
-            onFilterChange={setFilter}
+            filter={lib.filter}
+            onFilterChange={lib.setFilter}
             onSelect={handleSelect}
             onRate={(id, r) => updateItem(id, (p) => setRating(p, r))}
-            onRemove={removeItem}
+            onRemove={(id) => updateItem(id, (p) => (p.trashedAt ? { ...p, trashedAt: undefined } : { ...p, trashedAt: Date.now() }))}
             onAdd={() => handleAddFile('image')}
+            inTrash={lib.scope.kind === 'trash'}
+            onEmptyTrash={() => lib.visible.forEach((i) => removeItem(i.id))}
           />
         )}
       </div>
@@ -1382,6 +1521,18 @@ const App: React.FC = () => {
         </div>
       )}
       {isSurfacesOpen && <SurfacesDialog surfaces={surfaces} onClose={() => setIsSurfacesOpen(false)} />}
+      {isCullOpen && (
+        <CullView
+          items={visibleItems}
+          selectedId={selectedIds[0]}
+          pending={pendingAnalysis.length}
+          onSelect={(id) => setSelectedIds([id])}
+          onRate={(id, r) => updateItem(id, (p) => (r === 0 ? { ...p, rating: 0 } : setRating(p, r)))}
+          onPick={(id, pk) => updateItem(id, (p) => setPick(p, pk))}
+          onTag={(id, t) => updateItem(id, (p) => setColorTag(p, t))}
+          onClose={() => setIsCullOpen(false)}
+        />
+      )}
       {isReviewOpen && <ReviewModal isOpen={isReviewOpen} onClose={() => setIsReviewOpen(false)} items={items} onDownloadAll={() => {}} />}
       <ExportRecipesModal
         isOpen={isExportOpen}
@@ -1390,6 +1541,9 @@ const App: React.FC = () => {
         sourceFilename={currentItem?.fileName ?? (currentItem ? `photo_${currentItem.id.slice(0, 6)}.${currentItem.fileExtension || 'jpg'}` : 'photo.jpg')}
         variantLabel={currentItem?.variants?.find((v) => v.id === currentItem.activeVariantId)?.label || 'V1'}
         recipe={currentRecipe}
+        xmpPacket={currentItem && (exportMeta.embed || exportMeta.sidecar) ? buildXmpSidecar(toPortable(currentItem), currentRecipe) : undefined}
+        writeSidecar={exportMeta.sidecar}
+        embedXmp={exportMeta.embed}
         getFullResBytes={
           currentItem &&
           isTauriRuntime() &&
@@ -1406,6 +1560,7 @@ const App: React.FC = () => {
         <CreationModal isOpen={isCreationOpen} onClose={() => setIsCreationOpen(false)} onCreate={() => {}} isProcessing={isProcessing} imageCount={selectedIds.length} />
       )}
     </div>
+    </LibraryContext.Provider>
   );
 };
 

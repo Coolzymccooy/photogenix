@@ -28,6 +28,13 @@ export type ToolKind =
   | 'library-folders'
   | 'library-filters'
   | 'metadata'
+  | 'library-projects'
+  | 'library-collections'
+  | 'library-keywords'
+  | 'hot-folder'
+  | 'grid'
+  | 'navigator'
+  | 'export-metadata'
   | 'planned';
 
 export interface ToolDef {
@@ -79,14 +86,14 @@ const sliders = (tab: TabId, id: string, label: string, params: readonly string[
 
 export const TOOLS: readonly ToolDef[] = Object.freeze([
   // Library
-  { id: 'library.folders', tab: 'library', label: 'Folders and import', kind: 'library-folders', openByDefault: true },
-  { id: 'library.filters', tab: 'library', label: 'Filters', kind: 'library-filters', openByDefault: true },
+  { id: 'library.projects', tab: 'library', label: 'Projects', kind: 'library-projects' },
+  { id: 'library.folders', tab: 'library', label: 'Import', kind: 'library-folders', openByDefault: true },
+  { id: 'library.collections', tab: 'library', label: 'Collections and albums', kind: 'library-collections', openByDefault: true },
+  { id: 'library.filters', tab: 'library', label: 'Filter and sort', kind: 'library-filters', openByDefault: true },
+  { id: 'library.keywords', tab: 'library', label: 'Keywords', kind: 'library-keywords' },
   { id: 'library.metadata', tab: 'library', label: 'Metadata', kind: 'metadata' },
-  planned('library', 'catalog', 'Catalogs and sessions', 3),
-  planned('library', 'collections', 'Collections and albums', 3),
-  planned('library', 'keywords', 'Keywords', 3),
-  planned('library', 'hot-folder', 'Hot folder', 3),
-  planned('library', 'faces', 'People', 3),
+  { id: 'library.hot-folder', tab: 'library', label: 'Hot folder', kind: 'hot-folder' },
+  planned('library', 'faces', 'People', 4),
 
   // Tether
   planned('tether', 'camera', 'Camera', 6),
@@ -104,7 +111,7 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   { id: 'shape.rotation', tab: 'shape', label: 'Rotation and flip', kind: 'rotation', params: ['shape.rotation.angle'], openByDefault: true },
   sliders('shape', 'keystone', 'Keystone', ['shape.keystone.vertical', 'shape.keystone.horizontal'], true),
   planned('shape', 'lens', 'Lens correction', 5),
-  planned('shape', 'grid', 'Grid and guides', 3),
+  { id: 'shape.grid', tab: 'shape', label: 'Grid', kind: 'grid' },
 
   // Style
   { id: 'style.presets', tab: 'style', label: 'Styles and presets', kind: 'presets', openByDefault: true },
@@ -151,7 +158,7 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   planned('retouch', 'liquify', 'Liquify and shape', 7),
 
   // Refine
-  planned('refine', 'navigator', 'Navigator', 3),
+  { id: 'refine.navigator', tab: 'refine', label: 'Navigator', kind: 'navigator', openByDefault: true },
   planned('refine', 'focus-loupe', 'Focus loupe', 5),
   sliders('refine', 'sharpening', 'Sharpening', ['refine.sharpening.amount'], true),
   sliders('refine', 'noise', 'Noise reduction', ['refine.noise.luminance'], true),
@@ -167,8 +174,8 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
 
   // Export
   { id: 'export.recipes', tab: 'export', label: 'Recipes', kind: 'export', openByDefault: true },
-  planned('export', 'watermark', 'Watermark', 3),
-  planned('export', 'metadata', 'Metadata', 3),
+  { id: 'export.metadata', tab: 'export', label: 'Metadata', kind: 'export-metadata', openByDefault: true },
+  planned('export', 'watermark', 'Watermark', 4),
   planned('export', 'credentials', 'Content credentials', 6),
   planned('export', 'proofing', 'Proofing', 5),
 
