@@ -111,7 +111,7 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   { id: 'shape.rotation', tab: 'shape', label: 'Rotation and flip', kind: 'rotation', params: ['shape.rotation.angle'], openByDefault: true },
   sliders('shape', 'keystone', 'Keystone', ['shape.keystone.vertical', 'shape.keystone.horizontal'], true),
   planned('shape', 'lens', 'Lens correction', 5),
-  { id: 'shape.grid', tab: 'shape', label: 'Grid', kind: 'grid' },
+  { id: 'shape.grid', tab: 'shape', label: 'Grid and guides', kind: 'grid' },
 
   // Style
   { id: 'style.presets', tab: 'style', label: 'Styles and presets', kind: 'presets', openByDefault: true },

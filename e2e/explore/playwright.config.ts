@@ -8,7 +8,7 @@ export default defineConfig({
   reporter: [['line']],
   outputDir: '../../design/screens/shell-v2/e2e/test-results',
   use: {
-    baseURL: 'http://localhost:3081',
+    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3081',
     headless: true,
     viewport: { width: 1440, height: 900 },
     ...devices['Desktop Chrome'],

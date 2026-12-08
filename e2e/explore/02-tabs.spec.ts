@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { openApp, importPhotos, watch, shot } from './helpers';
 
 const SPEC: Record<string, string[]> = {
-  Library: ['Catalog', 'Folders', 'Collections', 'Filters', 'Metadata', 'Keywords', 'Import', 'Hot folder'],
+  Library: ['Projects', 'Import', 'Collections', 'Filter', 'Metadata', 'Keywords', 'Hot folder'],
   Tether: ['Camera', 'Capture settings', 'Focus', 'Live view', 'Next capture', 'Adjustments on capture', 'Overlay', 'Exposure evaluation'],
   Shape: ['Crop', 'Rotation', 'Keystone', 'Lens correction', 'Grid and guides'],
   Style: ['Base characteristics', 'Styles and presets', 'Copy', 'Match look'],
