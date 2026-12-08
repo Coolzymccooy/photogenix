@@ -558,9 +558,8 @@ pub fn render_rgba8_with_dims(src: &LinearImage16, recipe: &EditRecipe) -> (u32,
     (w, h, rgba)
 }
 
-/// Computes a 256-bin RGB + Rec.709 luminance histogram directly from the crate's rendered output.
-pub fn compute_histogram(src: &LinearImage16, recipe: &EditRecipe) -> HistogramData {
-    let (w, h, rgba) = render_rgba8_with_dims(src, recipe);
+/// Computes a 256-bin RGB + Rec.709 luminance histogram from already-rendered sRGB RGBA8 pixels.
+pub fn histogram_from_rgba(w: u32, h: u32, rgba: &[u8]) -> HistogramData {
     let mut r = vec![0u32; 256];
     let mut g = vec![0u32; 256];
     let mut b = vec![0u32; 256];
@@ -596,6 +595,21 @@ pub fn compute_histogram(src: &LinearImage16, recipe: &EditRecipe) -> HistogramD
         clipped_shadows,
         clipped_highlights,
     }
+}
+
+/// Single-pass render returning output dims, sRGB RGBA8 pixels, and the matching 256-bin histogram.
+pub fn render_rgba8_and_histogram(
+    src: &LinearImage16,
+    recipe: &EditRecipe,
+) -> (u32, u32, Vec<u8>, HistogramData) {
+    let (w, h, rgba) = render_rgba8_with_dims(src, recipe);
+    let hist = histogram_from_rgba(w, h, &rgba);
+    (w, h, rgba, hist)
+}
+
+/// Computes a 256-bin RGB + Rec.709 luminance histogram directly from the crate's rendered output.
+pub fn compute_histogram(src: &LinearImage16, recipe: &EditRecipe) -> HistogramData {
+    render_rgba8_and_histogram(src, recipe).3
 }
 
 /// Full-resolution sRGB JPEG export from the crate.

@@ -232,6 +232,71 @@ export async function getWebWasmEngine(): Promise<WasmEngineInstance> {
  * Unified preview renderer: uses native Rust Tauri binary IPC on Desktop, or
  * the compiled WASM Rust engine on Web, returning exact rendered dims + RGBA8 bytes.
  */
+export function computeHistogramFromRgba(
+  width: number,
+  height: number,
+  rgba: Uint8Array
+): HistogramData {
+  const r = new Array<number>(256).fill(0);
+  const g = new Array<number>(256).fill(0);
+  const b = new Array<number>(256).fill(0);
+  const luma = new Array<number>(256).fill(0);
+  let clippedShadows = 0;
+  let clippedHighlights = 0;
+
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    const rv = rgba[i];
+    const gv = rgba[i + 1];
+    const bv = rgba[i + 2];
+    const lv = Math.max(0, Math.min(255, Math.round(0.2126 * rv + 0.7152 * gv + 0.0722 * bv)));
+    r[rv] += 1;
+    g[gv] += 1;
+    b[bv] += 1;
+    luma[lv] += 1;
+    if (rv === 0 && gv === 0 && bv === 0) clippedShadows += 1;
+    if (rv === 255 || gv === 255 || bv === 255) clippedHighlights += 1;
+  }
+
+  return {
+    r,
+    g,
+    b,
+    luma,
+    pixel_count: width * height,
+    clipped_shadows: clippedShadows,
+    clipped_highlights: clippedHighlights,
+  };
+}
+
+/**
+ * Single-pass preview + histogram renderer:
+ * - Desktop Tauri: 1 binary IPC call hitting the in-memory decoded `LinearImage16` cache in Rust.
+ * - Web WASM: 1 WASM render pass + exact histogram from rendered RGBA8.
+ */
+export async function renderPreviewAndHistogramUnified(
+  imageBytes: Uint8Array,
+  recipe: EditRecipe
+): Promise<{ width: number; height: number; rgba: Uint8Array; histogram: HistogramData }> {
+  if (typeof window !== 'undefined' && isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const buf = await invoke<ArrayBuffer>('engine_render_preview_and_histogram', imageBytes, {
+      headers: { 'x-photogenix-recipe': JSON.stringify(recipe) },
+    });
+    const framed = new Uint8Array(buf);
+    const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
+    const width = view.getUint32(0, true);
+    const height = view.getUint32(4, true);
+    const rgbaLen = view.getUint32(8, true);
+    const rgba = framed.subarray(12, 12 + rgbaLen);
+    const histBytes = framed.subarray(12 + rgbaLen);
+    const histogram = JSON.parse(textDecoder.decode(histBytes)) as HistogramData;
+    return { width, height, rgba, histogram };
+  }
+  const wasm = await getWebWasmEngine();
+  const { width, height, rgba } = wasm.renderPreviewFramed(imageBytes, recipe);
+  return { width, height, rgba, histogram: computeHistogramFromRgba(width, height, rgba) };
+}
+
 export async function renderFramedUnified(
   imageBytes: Uint8Array,
   recipe: EditRecipe

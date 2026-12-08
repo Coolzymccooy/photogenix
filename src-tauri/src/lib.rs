@@ -1,14 +1,15 @@
 use photogenix_engine::{
     compute_histogram, decode_image_bytes, decode_image_bytes_for_preview, downscale_linear16,
-    export_jpeg, export_tiff16, render_rgba8, render_rgba8_with_dims, EditRecipe, HistogramData,
-    LinearImage16, LocalAiBackend, LocalAiStatus, NoopLocalAiBackend,
+    export_jpeg, export_tiff16, render_rgba8, render_rgba8_and_histogram, render_rgba8_with_dims,
+    EditRecipe, HistogramData, LinearImage16, LocalAiBackend, LocalAiStatus, NoopLocalAiBackend,
 };
 use serde::Serialize;
+use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager, RunEvent};
@@ -271,6 +272,88 @@ fn engine_render_preview_rgba(req: Request<'_>) -> Result<Response, String> {
     Ok(Response::new(rgba))
 }
 
+type PreviewCacheKey = (u64, usize, u32);
+type PreviewCacheEntry = (PreviewCacheKey, Arc<LinearImage16>);
+
+#[derive(Default)]
+pub struct PreviewCacheState {
+    entries: Mutex<VecDeque<PreviewCacheEntry>>,
+}
+
+fn hash_bytes_fast(bytes: &[u8]) -> u64 {
+    // Sample head, middle, and tail plus full length for O(1) cache key on large images.
+    let mut h: u64 = 0xcbf29ce484222325 ^ (bytes.len() as u64);
+    let mix = |acc: &mut u64, slice: &[u8]| {
+        for &b in slice {
+            *acc ^= u64::from(b);
+            *acc = acc.wrapping_mul(0x100000001b3);
+        }
+    };
+    if bytes.len() <= 4096 {
+        mix(&mut h, bytes);
+    } else {
+        mix(&mut h, &bytes[..1024]);
+        let mid = bytes.len() / 2;
+        mix(&mut h, &bytes[mid - 512..mid + 512]);
+        mix(&mut h, &bytes[bytes.len() - 1024..]);
+    }
+    h
+}
+
+fn decode_cached_preview(
+    cache: &PreviewCacheState,
+    bytes: &[u8],
+    ext: Option<&str>,
+    max_edge: u32,
+) -> Result<Arc<LinearImage16>, String> {
+    let key = (hash_bytes_fast(bytes), bytes.len(), max_edge);
+    if let Ok(mut guard) = cache.entries.lock() {
+        if let Some(pos) = guard.iter().position(|(k, _)| *k == key) {
+            if let Some(entry) = guard.remove(pos) {
+                let img = Arc::clone(&entry.1);
+                guard.push_back(entry);
+                return Ok(img);
+            }
+        }
+    }
+    let (img, _, _) = decode_desktop_image_bytes(bytes, ext, Some(max_edge))?;
+    let img = if max_edge > 0 {
+        downscale_linear16(&img, max_edge)
+    } else {
+        img
+    };
+    let arc = Arc::new(img);
+    if let Ok(mut guard) = cache.entries.lock() {
+        if guard.len() >= 8 {
+            guard.pop_front();
+        }
+        guard.push_back((key, Arc::clone(&arc)));
+    }
+    Ok(arc)
+}
+
+/// Fast single-pass binary IPC using the in-memory decoded image cache:
+/// returns `[w:u32 LE, h:u32 LE, rgba_len:u32 LE, ...rgba8, ...histogram_json_utf8]`.
+#[tauri::command]
+fn engine_render_preview_and_histogram(
+    req: Request<'_>,
+    cache: tauri::State<'_, PreviewCacheState>,
+) -> Result<Response, String> {
+    let (bytes, recipe) = parse_binary_engine_request(&req)?;
+    let ext = header_str(&req, "x-photogenix-ext");
+    let max_edge = header_max_edge(&req, 1280);
+    let img = decode_cached_preview(&cache, bytes, ext, max_edge)?;
+    let (w, h, rgba, hist) = render_rgba8_and_histogram(&img, &recipe);
+    let hist_json = serde_json::to_vec(&hist).map_err(|e| format!("Histogram encode error: {e}"))?;
+    let mut framed = Vec::with_capacity(12 + rgba.len() + hist_json.len());
+    framed.extend_from_slice(&w.to_le_bytes());
+    framed.extend_from_slice(&h.to_le_bytes());
+    framed.extend_from_slice(&(rgba.len() as u32).to_le_bytes());
+    framed.extend_from_slice(&rgba);
+    framed.extend_from_slice(&hist_json);
+    Ok(Response::new(framed))
+}
+
 /// Binary IPC: receives raw image bytes + `x-photogenix-recipe` header, returns `[w:u32 LE, h:u32 LE, ...rgba8]`.
 #[tauri::command]
 fn engine_render_preview_framed(req: Request<'_>) -> Result<Response, String> {
@@ -490,6 +573,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(BackendState::default())
+        .manage(PreviewCacheState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
@@ -531,6 +615,7 @@ pub fn run() {
             get_raw_tool_status,
             get_backend_status,
             engine_decode_preview_jpeg,
+            engine_render_preview_and_histogram,
             engine_render_preview_rgba,
             engine_render_preview_framed,
             engine_compute_histogram,

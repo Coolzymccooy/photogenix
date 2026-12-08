@@ -46,9 +46,8 @@ import {
 } from './services/recipeStore';
 import { applyCopiedAdjustments, type AdjustmentGroupId } from './services/developPresets';
 import {
-  computeHistogramUnified,
   decodePreviewJpegDesktop,
-  renderFramedUnified,
+  renderPreviewAndHistogramUnified,
 } from './services/engineClient';
 import { rgbaToObjectUrl, urlToPreviewData, type PreviewSourceData } from './services/previewRenderer';
 import { sanitizeRecipe } from './services/webglPreview';
@@ -385,16 +384,13 @@ const App: React.FC = () => {
           setSourceAspect(cached.width / cached.height);
         }
 
-        const [framed, hist] = await Promise.all([
-          renderFramedUnified(cached.bytes, currentRecipe),
-          computeHistogramUnified(cached.bytes, currentRecipe),
-        ]);
+        const rendered = await renderPreviewAndHistogramUnified(cached.bytes, currentRecipe);
         if (renderSeqRef.current !== seq) return;
 
         const nextUrl = await rgbaToObjectUrl(
-          framed.width,
-          framed.height,
-          framed.rgba,
+          rendered.width,
+          rendered.height,
+          rendered.rgba,
           showExposureWarning
         );
         if (renderSeqRef.current !== seq) {
@@ -405,7 +401,7 @@ const App: React.FC = () => {
         revokeCurrentPreview();
         lastPreviewUrlRef.current = nextUrl;
         setDevelopPreviewUrl(nextUrl);
-        setLiveHistogram(hist);
+        setLiveHistogram(rendered.histogram);
         setEngineRenderMs(Math.round(performance.now() - t0));
       } catch (err) {
         if (renderSeqRef.current === seq) {
@@ -416,7 +412,7 @@ const App: React.FC = () => {
         }
         console.warn('[photogenix-engine] preview render skipped:', err);
       }
-    }, 35);
+    }, 16);
 
     return () => window.clearTimeout(timer);
   }, [activeBaseUrlForDevelop, currentRecipe, showExposureWarning, viewState, revokeCurrentPreview]);
