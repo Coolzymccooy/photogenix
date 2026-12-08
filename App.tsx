@@ -8,6 +8,9 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { ToolsPanel } from './components/ToolsPanel';
+import { DevelopPanel } from './components/DevelopPanel';
+import { ExportRecipesModal } from './components/ExportRecipesModal';
+import { PromptEditBar } from './components/PromptEditBar';
 import { ComparisonSlider } from './components/ComparisonSlider';
 import { VideoWorkspace } from './components/VideoWorkspace';
 import { GalleryStrip } from './components/GalleryStrip';
@@ -30,14 +33,32 @@ import {
 } from './services/geminiService';
 import { listenMenuAction } from './services/desktopBridge';
 import { appendVariant, createBaseVariant, createDefaultRecipe, findVariantIdForCheckpoint, resolveActiveVariant } from './services/variantManager';
+import {
+  createRecipeHistory,
+  loadPersistedRecipe,
+  persistRecipe,
+  pushRecipe,
+  redoRecipe,
+  resetRecipe,
+  undoRecipe,
+  type RecipeHistory,
+} from './services/recipeStore';
+import { applyCopiedAdjustments, type AdjustmentGroupId } from './services/developPresets';
+import { computeHistogramUnified, renderFramedUnified } from './services/engineClient';
+import { rgbaToObjectUrl, urlToPreviewData, type PreviewSourceData } from './services/previewRenderer';
+import { sanitizeRecipe } from './services/webglPreview';
+import type { EditRecipe } from './services/generated/EditRecipe';
+import type { HistogramData } from './services/generated/HistogramData';
 
 import { AuthService, UserProfile } from './services/authService';
 import { StorageService } from './services/storageService';
 import { Analytics } from './services/analyticsService';
-import { Scan, Cpu, PackageOpen, HelpCircle, Sparkles, Binary } from 'lucide-react';
+import { Scan, Cpu, PackageOpen, HelpCircle, Sparkles, Binary, Sliders, Download, AlertTriangle, Grid3x3 } from 'lucide-react';
 import { ToolType, ProjectItem, HistoryItem, MediaType } from './types';
 
 type ViewState = 'landing' | 'app';
+type SidebarMode = 'develop' | 'ai-tools';
+type ViewerSurround = 'dark' | 'mid' | '50';
 
 const RAW_EXTENSIONS = ['dng', 'cr2', 'cr3', 'nef', 'nrw', 'arw', 'sr2', 'srf', 'raf', 'orf', 'rw2', 'pef', 'srw', '3fr', 'fff', 'iiq', 'mos', 'gpr'];
 
@@ -95,10 +116,31 @@ const App: React.FC = () => {
   const [spotRadius, setSpotRadius] = useState(15);
 
   const [isReviewOpen, setIsReviewOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isPromptBarOpen, setIsPromptBarOpen] = useState(false);
   const [isLensOpen, setIsLensOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isCreationOpen, setIsCreationOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>('develop');
+  const [viewerSurround, setViewerSurround] = useState<ViewerSurround>('dark');
+  const [showExposureWarning, setShowExposureWarning] = useState(false);
+  const [showGrid, setShowGrid] = useState(false);
+  const [copiedRecipe, setCopiedRecipe] = useState<EditRecipe | null>(null);
+
+  const [recipeHistories, setRecipeHistories] = useState<Record<string, RecipeHistory>>({});
+  const [draftRecipes, setDraftRecipes] = useState<Record<string, EditRecipe>>({});
+  const [developPreviewUrl, setDevelopPreviewUrl] = useState<string | null>(null);
+  const [liveHistogram, setLiveHistogram] = useState<HistogramData | null>(null);
+  const [engineRenderMs, setEngineRenderMs] = useState<number | null>(null);
+  const [sourceAspect, setSourceAspect] = useState<number | null>(null);
+
+  // Cache compact preview bytes + dimensions per source URL so slider drags never re-fetch
+  const previewBytesCacheRef = useRef<Map<string, PreviewSourceData>>(new Map());
+  const renderSeqRef = useRef(0);
+  const lastPreviewUrlRef = useRef<string | null>(null);
+  const lastBaseUrlRef = useRef<string | null>(null);
 
   // Keep RAW File objects in-memory (cannot persist reliably)
   const rawFileByIdRef = useRef<Map<string, File>>(new Map());
@@ -108,8 +150,26 @@ const App: React.FC = () => {
     try {
       const loadedItems = await StorageService.loadWorkspace();
       if (loadedItems && loadedItems.length > 0) {
-        setItems(loadedItems);
-        setSelectedIds(prev => (prev.length > 0 && loadedItems.some(li => prev.includes(li.id))) ? prev : [loadedItems[0].id]);
+        const hydrated = await Promise.all(
+          loadedItems.map(async (item) => {
+            try {
+              const persisted = await loadPersistedRecipe(item.id);
+              if (persisted) {
+                return { ...item, recipe: sanitizeRecipe(persisted) };
+              }
+            } catch {
+              // Fall back to workspace item recipe
+            }
+            return item.recipe ? { ...item, recipe: sanitizeRecipe(item.recipe) } : item;
+          })
+        );
+        const seededHistories: Record<string, RecipeHistory> = {};
+        for (const it of hydrated) {
+          seededHistories[it.id] = createRecipeHistory(it.recipe || createDefaultRecipe());
+        }
+        setRecipeHistories(seededHistories);
+        setItems(hydrated);
+        setSelectedIds(prev => (prev.length > 0 && hydrated.some(li => prev.includes(li.id))) ? prev : [hydrated[0].id]);
         setViewState('app');
       }
     } catch (err) {
@@ -135,6 +195,203 @@ const App: React.FC = () => {
   }, [items, sessionReady]);
 
   const currentItem = useMemo(() => items.find(i => i.id === selectedIds[0]), [items, selectedIds]);
+
+  const currentHistory = useMemo<RecipeHistory>(() => {
+    if (!currentItem) return createRecipeHistory();
+    return recipeHistories[currentItem.id] || createRecipeHistory(currentItem.recipe || createDefaultRecipe());
+  }, [currentItem, recipeHistories]);
+
+  const currentRecipe = useMemo<EditRecipe>(() => {
+    if (!currentItem) return currentHistory.present;
+    return draftRecipes[currentItem.id] || currentHistory.present;
+  }, [currentItem, draftRecipes, currentHistory]);
+
+  const clearDraftForItem = useCallback((itemId: string) => {
+    setDraftRecipes((prev) => {
+      if (!(itemId in prev)) return prev;
+      const next = { ...prev };
+      delete next[itemId];
+      return next;
+    });
+  }, []);
+
+  const updateCurrentRecipe = useCallback(
+    (next: EditRecipe, commitHistory: boolean) => {
+      if (!currentItem) return;
+      const itemId = currentItem.id;
+      const cleanNext = sanitizeRecipe(next);
+      if (!commitHistory) {
+        setDraftRecipes((prev) => ({ ...prev, [itemId]: cleanNext }));
+        return;
+      }
+
+      clearDraftForItem(itemId);
+      const updated = pushRecipe(currentHistory, cleanNext);
+      setRecipeHistories((prev) => ({ ...prev, [itemId]: updated }));
+      setItems((prev) => prev.map((p) => (p.id === itemId ? { ...p, recipe: updated.present } : p)));
+      void persistRecipe(itemId, updated.present).catch(() => {});
+    },
+    [currentItem, currentHistory, clearDraftForItem]
+  );
+
+  const handleRecipeUndo = useCallback(() => {
+    if (!currentItem || currentHistory.past.length === 0) return;
+    const itemId = currentItem.id;
+    clearDraftForItem(itemId);
+    const nextHist = undoRecipe(currentHistory);
+    setRecipeHistories((prev) => ({ ...prev, [itemId]: nextHist }));
+    setItems((its) => its.map((p) => (p.id === itemId ? { ...p, recipe: nextHist.present } : p)));
+    void persistRecipe(itemId, nextHist.present).catch(() => {});
+  }, [currentItem, currentHistory, clearDraftForItem]);
+
+  const handleRecipeRedo = useCallback(() => {
+    if (!currentItem || currentHistory.future.length === 0) return;
+    const itemId = currentItem.id;
+    clearDraftForItem(itemId);
+    const nextHist = redoRecipe(currentHistory);
+    setRecipeHistories((prev) => ({ ...prev, [itemId]: nextHist }));
+    setItems((its) => its.map((p) => (p.id === itemId ? { ...p, recipe: nextHist.present } : p)));
+    void persistRecipe(itemId, nextHist.present).catch(() => {});
+  }, [currentItem, currentHistory, clearDraftForItem]);
+
+  const handleRecipeReset = useCallback(() => {
+    if (!currentItem) return;
+    const itemId = currentItem.id;
+    clearDraftForItem(itemId);
+    const nextHist = resetRecipe(currentHistory);
+    setRecipeHistories((prev) => ({ ...prev, [itemId]: nextHist }));
+    setItems((its) => its.map((p) => (p.id === itemId ? { ...p, recipe: nextHist.present } : p)));
+    void persistRecipe(itemId, nextHist.present).catch(() => {});
+  }, [currentItem, currentHistory, clearDraftForItem]);
+
+  const handleApplyCopiedAdjustments = useCallback(
+    (groups: readonly AdjustmentGroupId[], applyToAll: boolean) => {
+      if (!copiedRecipe || !currentItem) return;
+      const targetIds = applyToAll ? selectedIds : [currentItem.id];
+      const mergedById = new Map<string, EditRecipe>();
+      for (const id of targetIds) {
+        const item = items.find((i) => i.id === id);
+        const base = recipeHistories[id] || createRecipeHistory(item?.recipe || createDefaultRecipe());
+        mergedById.set(id, applyCopiedAdjustments(base.present, copiedRecipe, groups));
+      }
+
+      setDraftRecipes((prev) => {
+        const next = { ...prev };
+        for (const id of targetIds) delete next[id];
+        return next;
+      });
+      setRecipeHistories((prev) => {
+        const nextMap = { ...prev };
+        for (const id of targetIds) {
+          const item = items.find((i) => i.id === id);
+          const base = prev[id] || createRecipeHistory(item?.recipe || createDefaultRecipe());
+          const merged = mergedById.get(id)!;
+          nextMap[id] = pushRecipe(base, merged);
+        }
+        return nextMap;
+      });
+      setItems((prev) =>
+        prev.map((p) => {
+          const merged = mergedById.get(p.id);
+          return merged ? { ...p, recipe: merged } : p;
+        })
+      );
+      for (const [id, merged] of mergedById.entries()) {
+        void persistRecipe(id, merged).catch(() => {});
+      }
+    },
+    [copiedRecipe, currentItem, selectedIds, items, recipeHistories]
+  );
+
+  // Live Rust/WASM engine preview + RGB histogram for the active photo
+  const activeBaseUrlForDevelop = useMemo(() => {
+    if (!currentItem || currentItem.mediaType !== 'image') return null;
+    const hasVariants = Boolean(currentItem.variants && currentItem.variants.length > 0);
+    if (!hasVariants) return currentItem.processedUrl || currentItem.originalUrl;
+    return resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl).url;
+  }, [currentItem]);
+
+  const revokeCurrentPreview = useCallback(() => {
+    if (lastPreviewUrlRef.current) {
+      URL.revokeObjectURL(lastPreviewUrlRef.current);
+      lastPreviewUrlRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      revokeCurrentPreview();
+    };
+  }, [revokeCurrentPreview]);
+
+  useEffect(() => {
+    if (!activeBaseUrlForDevelop || viewState !== 'app') {
+      lastBaseUrlRef.current = null;
+      revokeCurrentPreview();
+      setDevelopPreviewUrl(null);
+      setLiveHistogram(null);
+      setEngineRenderMs(null);
+      setSourceAspect(null);
+      return;
+    }
+
+    if (lastBaseUrlRef.current !== activeBaseUrlForDevelop) {
+      lastBaseUrlRef.current = activeBaseUrlForDevelop;
+      revokeCurrentPreview();
+      setDevelopPreviewUrl(null);
+      setLiveHistogram(null);
+      setEngineRenderMs(null);
+    }
+
+    const seq = ++renderSeqRef.current;
+    const timer = window.setTimeout(async () => {
+      const t0 = performance.now();
+      try {
+        let cached = previewBytesCacheRef.current.get(activeBaseUrlForDevelop);
+        if (!cached) {
+          cached = await urlToPreviewData(activeBaseUrlForDevelop, 1024);
+          previewBytesCacheRef.current.set(activeBaseUrlForDevelop, cached);
+        }
+        if (renderSeqRef.current !== seq) return;
+        if (cached.width > 0 && cached.height > 0) {
+          setSourceAspect(cached.width / cached.height);
+        }
+
+        const [framed, hist] = await Promise.all([
+          renderFramedUnified(cached.bytes, currentRecipe),
+          computeHistogramUnified(cached.bytes, currentRecipe),
+        ]);
+        if (renderSeqRef.current !== seq) return;
+
+        const nextUrl = await rgbaToObjectUrl(
+          framed.width,
+          framed.height,
+          framed.rgba,
+          showExposureWarning
+        );
+        if (renderSeqRef.current !== seq) {
+          URL.revokeObjectURL(nextUrl);
+          return;
+        }
+
+        revokeCurrentPreview();
+        lastPreviewUrlRef.current = nextUrl;
+        setDevelopPreviewUrl(nextUrl);
+        setLiveHistogram(hist);
+        setEngineRenderMs(Math.round(performance.now() - t0));
+      } catch (err) {
+        if (renderSeqRef.current === seq) {
+          revokeCurrentPreview();
+          setDevelopPreviewUrl(null);
+          setLiveHistogram(null);
+          setEngineRenderMs(null);
+        }
+        console.warn('[photogenix-engine] preview render skipped:', err);
+      }
+    }, 35);
+
+    return () => window.clearTimeout(timer);
+  }, [activeBaseUrlForDevelop, currentRecipe, showExposureWarning, viewState, revokeCurrentPreview]);
 
   const handleSelect = useCallback((id: string, isMulti: boolean) => {
     if (isMulti) {
@@ -315,12 +572,22 @@ const App: React.FC = () => {
   // Global keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (viewState !== 'app') return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.closest('input, textarea, select, [contenteditable="true"]') || target.isContentEditable)) {
+        return;
+      }
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
 
-      if (e.key === 'z' && !e.shiftKey) {
+      if (e.key.toLowerCase() === 'z' && e.shiftKey) {
         e.preventDefault();
-        if (currentItem && currentItem.checkpoints.length > 1) {
+        handleRecipeRedo();
+      } else if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        if (currentHistory.past.length > 0) {
+          handleRecipeUndo();
+        } else if (currentItem && currentItem.checkpoints.length > 1) {
           const prev = currentItem.checkpoints[currentItem.checkpoints.length - 2];
           setItems(its => its.map(p => p.id === currentItem.id ? {
             ...p,
@@ -336,23 +603,23 @@ const App: React.FC = () => {
             activeVariantId: 'v0-original',
           } : p));
         }
-      } else if (e.key === 'o') {
+      } else if (e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsPromptBarOpen(v => !v);
+      } else if (e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        if (currentItem) setIsExportOpen(true);
+      } else if (e.key.toLowerCase() === 'o') {
         e.preventDefault();
         handleAddFile('image');
-      } else if (e.key === 's') {
+      } else if (e.key.toLowerCase() === 's') {
         e.preventDefault();
-        const url = currentItem?.processedUrl || currentItem?.originalUrl;
-        if (url) {
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `photogenix_${currentItem?.id || 'export'}.jpg`;
-          a.click();
-        }
+        if (currentItem) setIsExportOpen(true);
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [currentItem, handleAddFile]);
+  }, [viewState, currentItem, currentHistory.past.length, handleRecipeUndo, handleRecipeRedo, handleAddFile]);
 
   // Native Tauri / Electron menu listeners
   useEffect(() => {
@@ -368,13 +635,7 @@ const App: React.FC = () => {
 
     listenMenuAction('menu-export', () => {
       if (!active) return;
-      const url = currentItem?.processedUrl || currentItem?.originalUrl;
-      if (url) {
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `photogenix_${currentItem?.id || 'export'}.jpg`;
-        a.click();
-      }
+      if (currentItem) setIsExportOpen(true);
     }).then((fn) => {
       cleanupExport = fn;
     });
@@ -384,7 +645,7 @@ const App: React.FC = () => {
       cleanupImport?.();
       cleanupExport?.();
     };
-  }, [currentItem]);
+  }, [currentItem, handleAddFile]);
 
   const handleProcess = async (instruction: string, toolLabel: string, isBatch: boolean, extra?: any) => {
     const targets = isBatch ? items.filter(i => selectedIds.includes(i.id)) : [currentItem].filter(Boolean) as ProjectItem[];
@@ -546,9 +807,10 @@ const App: React.FC = () => {
     const activeVariant = hasVariants
       ? resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl)
       : null;
-    const afterImage = activeVariant
+    const baseAfter = activeVariant
       ? activeVariant.url
       : currentItem.processedUrl || currentItem.originalUrl;
+    const afterImage = developPreviewUrl || baseAfter;
     return currentItem.mediaType === 'image' ? (
       <div className="w-full h-full p-6">
         <ComparisonSlider
@@ -557,10 +819,11 @@ const App: React.FC = () => {
           afterImage={afterImage}
           isProcessing={isProcessing}
           processingMessage={loadingMessage}
-          isCoordinateMode={activeTool === 'spot-heal-pro'}
+          isCoordinateMode={sidebarMode === 'ai-tools' && activeTool === 'spot-heal-pro'}
           onCoordinateSelect={handleCoordinateSelect}
           spotRadius={spotRadius}
           onRefresh={loadSession}
+          showGrid={showGrid}
         />
       </div>
     ) : (
@@ -591,33 +854,84 @@ const App: React.FC = () => {
         />
       ) : (
         <div className="flex flex-1 overflow-hidden">
-          <ToolsPanel
-            onProcess={handleProcess}
-            isProcessing={isProcessing}
-            activeTool={activeTool}
-            setActiveTool={setActiveTool}
-            projectCount={items.length}
-            onGoHome={() => setViewState('landing')}
-            activeMediaType={activeMediaType}
-            onSwitchMediaType={setActiveMediaType}
-            rangeValue={spotRadius}
-            onRangeChange={setSpotRadius}
-            selectedCount={selectedIds.length}
-          />
+          <div className="flex flex-col w-full md:w-[280px] shrink-0 border-r border-line bg-pane overflow-hidden">
+            <div className="grid grid-cols-2 border-b border-line shrink-0">
+              <button
+                type="button"
+                aria-pressed={sidebarMode === 'develop'}
+                onClick={() => setSidebarMode('develop')}
+                className={`h-9 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                  sidebarMode === 'develop'
+                    ? 'bg-sunken text-pg-text border-b-2 border-accent-line'
+                    : 'bg-pane text-pg-text-2 hover:text-pg-text'
+                }`}
+              >
+                <Sliders size={13} />
+                <span>Develop</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={sidebarMode === 'ai-tools'}
+                onClick={() => setSidebarMode('ai-tools')}
+                className={`h-9 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                  sidebarMode === 'ai-tools'
+                    ? 'bg-sunken text-pg-text border-b-2 border-accent-line'
+                    : 'bg-pane text-pg-text-2 hover:text-pg-text'
+                }`}
+              >
+                <Sparkles size={13} />
+                <span>AI tools</span>
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden">
+              {sidebarMode === 'develop' ? (
+                <DevelopPanel
+                  recipe={currentRecipe}
+                  histogram={liveHistogram}
+                  canUndo={currentHistory.past.length > 0}
+                  canRedo={currentHistory.future.length > 0}
+                  hasCopiedAdjustments={copiedRecipe !== null}
+                  selectedCount={selectedIds.length}
+                  engineMs={engineRenderMs}
+                  sourceAspect={sourceAspect}
+                  onChangeRecipe={updateCurrentRecipe}
+                  onUndo={handleRecipeUndo}
+                  onRedo={handleRecipeRedo}
+                  onReset={handleRecipeReset}
+                  onCopyAdjustments={() => setCopiedRecipe({ ...currentRecipe })}
+                  onApplyAdjustments={handleApplyCopiedAdjustments}
+                />
+              ) : (
+                <ToolsPanel
+                  onProcess={handleProcess}
+                  isProcessing={isProcessing}
+                  activeTool={activeTool}
+                  setActiveTool={setActiveTool}
+                  projectCount={items.length}
+                  onGoHome={() => setViewState('landing')}
+                  activeMediaType={activeMediaType}
+                  onSwitchMediaType={setActiveMediaType}
+                  rangeValue={spotRadius}
+                  onRangeChange={setSpotRadius}
+                  selectedCount={selectedIds.length}
+                />
+              )}
+            </div>
+          </div>
 
           <main className="flex-1 flex flex-col min-w-0 bg-viewer relative">
-            <header className="h-10 bg-ground border-b border-line flex items-center justify-between px-4 shrink-0 z-40">
+            <header className="h-10 bg-ground border-b border-line flex items-center justify-between px-4 shrink-0 z-40 gap-2">
               <div className="flex items-center gap-2">
                 <Button variant="secondary" size="sm" onClick={() => setIsReviewOpen(true)} disabled={items.length === 0}>
-                  Review session
+                  Review
                 </Button>
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => setIsCreationOpen(true)}
+                  onClick={() => setIsPromptBarOpen(v => !v)}
                   icon={<Sparkles size={13} className="text-accent-line" />}
                 >
-                  Creator studio
+                  Prompt edit
                 </Button>
                 {currentItem?.variants && currentItem.variants.length > 1 && (
                   <select
@@ -645,12 +959,39 @@ const App: React.FC = () => {
                   </select>
                 )}
               </div>
-              <div className="flex items-center gap-3">
-                <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 bg-pane border border-line rounded-sm font-mono tabular-nums">
-                  <Cpu size={12} className="text-accent-line" />
-                  <span className="text-[11px] text-pg-text-2">{lastOpTime > 0 ? `${lastOpTime} ms` : 'Ready'}</span>
+              <div className="flex items-center gap-2">
+                <div className="hidden md:flex items-center bg-sunken border border-line rounded-sm p-0.5 text-[11px]" role="group" aria-label="Viewer surround">
+                  {(['dark', 'mid', '50'] as ViewerSurround[]).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      aria-pressed={viewerSurround === s}
+                      onClick={() => setViewerSurround(s)}
+                      className={`h-6 px-2 rounded-sm ${viewerSurround === s ? 'bg-elevated text-pg-text' : 'text-pg-text-2 hover:text-pg-text'}`}
+                    >
+                      {s === 'dark' ? 'Dark' : s === 'mid' ? 'Mid' : '50%'}
+                    </button>
+                  ))}
                 </div>
                 <div className="flex gap-1">
+                  <button
+                    type="button"
+                    aria-label="Toggle exposure clipping warning"
+                    aria-pressed={showExposureWarning}
+                    onClick={() => setShowExposureWarning(v => !v)}
+                    className={`w-7 h-7 flex items-center justify-center rounded-sm border transition-colors ${showExposureWarning ? 'bg-accent-tint text-warn border-accent-line' : 'bg-pane text-pg-text-2 border-line hover:text-pg-text hover:bg-elevated'}`}
+                  >
+                    <AlertTriangle size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Toggle composition grid"
+                    aria-pressed={showGrid}
+                    onClick={() => setShowGrid(v => !v)}
+                    className={`w-7 h-7 flex items-center justify-center rounded-sm border transition-colors ${showGrid ? 'bg-accent-tint text-accent-line border-accent-line' : 'bg-pane text-pg-text-2 border-line hover:text-pg-text hover:bg-elevated'}`}
+                  >
+                    <Grid3x3 size={14} />
+                  </button>
                   <button
                     type="button"
                     aria-label="Toggle AI lens inspection"
@@ -658,7 +999,7 @@ const App: React.FC = () => {
                     onClick={() => setIsLensOpen(!isLensOpen)}
                     className={`w-7 h-7 flex items-center justify-center rounded-sm border transition-colors ${isLensOpen ? 'bg-accent-tint text-accent-line border-accent-line' : 'bg-pane text-pg-text-2 border-line hover:text-pg-text hover:bg-elevated'}`}
                   >
-                    <Scan size={15} />
+                    <Scan size={14} />
                   </button>
                   <button
                     type="button"
@@ -667,9 +1008,18 @@ const App: React.FC = () => {
                     onClick={() => setIsHelpOpen(!isHelpOpen)}
                     className="w-7 h-7 flex items-center justify-center rounded-sm border bg-pane text-pg-text-2 border-line hover:text-pg-text hover:bg-elevated transition-colors"
                   >
-                    <HelpCircle size={15} />
+                    <HelpCircle size={14} />
                   </button>
                 </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Download size={13} />}
+                  disabled={!currentItem}
+                  onClick={() => setIsExportOpen(true)}
+                >
+                  Export
+                </Button>
               </div>
             </header>
 
@@ -682,12 +1032,28 @@ const App: React.FC = () => {
               </div>
             )}
 
-            <div className="flex-1 relative flex items-center justify-center overflow-hidden bg-viewer">
+            <div
+              className="flex-1 relative flex items-center justify-center overflow-hidden"
+              style={{
+                backgroundColor:
+                  viewerSurround === 'mid' ? '#4D4D4D' : viewerSurround === '50' ? '#808080' : 'var(--pg-viewer)',
+              }}
+            >
               {RenderWorkspace()}
               {isLensOpen && currentItem?.mediaType === 'image' && (
-                <AILens imageUrl={currentItem.processedUrl || currentItem.originalUrl} isOpen={isLensOpen} onClose={() => setIsLensOpen(false)} />
+                <AILens imageUrl={developPreviewUrl || currentItem.processedUrl || currentItem.originalUrl} isOpen={isLensOpen} onClose={() => setIsLensOpen(false)} />
               )}
             </div>
+
+            <PromptEditBar
+              isOpen={isPromptBarOpen}
+              recipe={currentRecipe}
+              onApply={(next) => {
+                updateCurrentRecipe(next, true);
+                setSidebarMode('develop');
+              }}
+              onClose={() => setIsPromptBarOpen(false)}
+            />
 
             <HelpCorner isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
           </main>
@@ -731,7 +1097,24 @@ const App: React.FC = () => {
           onAddImage={() => handleAddFile('image')}
           onAddVideo={() => handleAddFile('video')}
           onAddFolder={() => handleAddFile('image')}
-          onRemove={(id) => { StorageService.removeItem(id); rawFileByIdRef.current.delete(id); setItems(prev => prev.filter(i => i.id !== id)); }}
+          onRemove={(id) => {
+            const removed = items.find((i) => i.id === id);
+            if (removed) {
+              previewBytesCacheRef.current.delete(removed.originalUrl);
+              if (removed.processedUrl) previewBytesCacheRef.current.delete(removed.processedUrl);
+              removed.variants?.forEach((v) => previewBytesCacheRef.current.delete(v.url));
+            }
+            StorageService.removeItem(id);
+            rawFileByIdRef.current.delete(id);
+            clearDraftForItem(id);
+            setRecipeHistories((prev) => {
+              if (!(id in prev)) return prev;
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
+            setItems(prev => prev.filter(i => i.id !== id));
+          }}
         />
       )}
 
@@ -744,6 +1127,15 @@ const App: React.FC = () => {
       )}
 
       {isReviewOpen && <ReviewModal isOpen={isReviewOpen} onClose={() => setIsReviewOpen(false)} items={items} onDownloadAll={() => { }} />}
+
+      <ExportRecipesModal
+        isOpen={isExportOpen}
+        onClose={() => setIsExportOpen(false)}
+        sourceUrl={activeBaseUrlForDevelop}
+        sourceFilename={currentItem ? `photo_${currentItem.id.slice(0, 6)}.${currentItem.fileExtension || 'jpg'}` : 'photo.jpg'}
+        variantLabel={currentItem?.variants?.find((v) => v.id === currentItem.activeVariantId)?.label || 'V1'}
+        recipe={currentRecipe}
+      />
 
       {isCreationOpen && <CreationModal isOpen={isCreationOpen} onClose={() => setIsCreationOpen(false)} onCreate={() => { }} isProcessing={isProcessing} imageCount={selectedIds.length} />}
     </div>

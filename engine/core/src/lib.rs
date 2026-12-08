@@ -6,7 +6,7 @@ pub mod recipe;
 pub use color::{apply_recipe_linear_rgb, linear_to_srgb, srgb_to_linear, white_balance_gains};
 pub use image_buf::{
     compute_histogram, decode_image_bytes, export_jpeg, export_tiff16, render_linear16,
-    render_rgba8, EngineError, LinearImage16,
+    render_rgba8, render_rgba8_with_dims, EngineError, LinearImage16,
 };
 pub use local_ai::{LocalAiBackend, LocalAiCapability, LocalAiStatus, NoopLocalAiBackend};
 pub use recipe::{EditRecipe, ExportFormat, HistogramData, ImageInfo, RECIPE_SCHEMA_VERSION};
@@ -165,6 +165,90 @@ mod tests {
             decoded.pixels[0], decoded.pixels[3],
             "16-bit grayscale steps must remain distinct without 8-bit truncation"
         );
+    }
+
+    #[test]
+    fn hdr_vibrance_dehaze_vignette_grain_and_geometry_behave_deterministically() {
+        let img = sample_linear_image();
+
+        // v1 JSON backwards compatibility (missing v2 fields default cleanly)
+        let v1_json = r#"{"schema_version":1,"exposure_ev":0.5,"contrast":10,"temperature_k":6000,"tint":2,"saturation":5}"#;
+        let parsed: EditRecipe = serde_json::from_str(v1_json).expect("v1 recipe deserializes");
+        assert_eq!(parsed.exposure_ev, 0.5);
+        assert_eq!(parsed.highlights, 0.0);
+        assert_eq!(parsed.crop_w, 1.0);
+
+        // Shadows lift dark patch while keeping highlights bounded
+        let lift = EditRecipe { shadows: 80.0, ..EditRecipe::default() };
+        let dark_lifted = apply_recipe_linear_rgb([0.04, 0.04, 0.04], &lift);
+        assert!(dark_lifted[0] > 0.05);
+
+        // Highlights pull bright patch down
+        let pull = EditRecipe { highlights: -80.0, ..EditRecipe::default() };
+        let bright_pulled = apply_recipe_linear_rgb([0.85, 0.85, 0.85], &pull);
+        assert!(bright_pulled[0] < 0.75);
+
+        // Rotate 90 degrees swaps 4x2 -> 2x4
+        let rot = EditRecipe { rotate_90_steps: 1, ..EditRecipe::default() };
+        let (rw, rh, rgba) = render_rgba8_with_dims(&img, &rot);
+        assert_eq!((rw, rh), (2, 4));
+        assert_eq!(rgba.len(), 2 * 4 * 4);
+
+        // Crop 50% width reduces 4x2 -> 2x2
+        let crop = EditRecipe { crop_x: 0.25, crop_w: 0.5, ..EditRecipe::default() };
+        let (cw, ch, _) = render_rgba8_with_dims(&img, &crop);
+        assert_eq!((cw, ch), (2, 2));
+
+        // Vignette + grain + sharpen + denoise execute deterministically
+        let full = EditRecipe {
+            vibrance: 25.0,
+            clarity: 20.0,
+            dehaze: 15.0,
+            vignette: -30.0,
+            sharpen: 35.0,
+            denoise: 15.0,
+            grain: 20.0,
+            ..EditRecipe::default()
+        };
+        let a = render_rgba8(&img, &full);
+        let b = render_rgba8(&img, &full);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn tiny_images_with_extreme_crop_do_not_panic() {
+        let extreme_crop = EditRecipe {
+            crop_x: 0.95,
+            crop_y: 0.95,
+            crop_w: 0.05,
+            crop_h: 0.05,
+            ..EditRecipe::default()
+        };
+        let extreme_crop_warp = EditRecipe {
+            rotation_deg: 12.5,
+            keystone_v: -25.0,
+            keystone_h: 25.0,
+            flip_h: true,
+            flip_v: true,
+            ..extreme_crop.clone()
+        };
+        for &(w, h) in &[(1u32, 1u32), (4, 4), (10, 10)] {
+            let img = LinearImage16 {
+                width: w,
+                height: h,
+                is_raw: false,
+                pixels: vec![32768u16; (w * h * 3) as usize],
+            };
+            let (ow, oh, rgba) = render_rgba8_with_dims(&img, &extreme_crop);
+            assert!(ow >= 1 && ow <= w);
+            assert!(oh >= 1 && oh <= h);
+            assert_eq!(rgba.len(), (ow * oh * 4) as usize);
+
+            let (ww, wh, wrgba) = render_rgba8_with_dims(&img, &extreme_crop_warp);
+            assert!(ww >= 1 && ww <= w);
+            assert!(wh >= 1 && wh <= h);
+            assert_eq!(wrgba.len(), (ww * wh * 4) as usize);
+        }
     }
 
     #[test]

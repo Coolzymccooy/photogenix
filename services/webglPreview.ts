@@ -103,14 +103,41 @@ function clampFinite(v: number, lo: number, hi: number, fallback: number): numbe
 }
 
 /** Matches Rust `EditRecipe::sanitized()` clamping bounds exactly. */
-export function sanitizeRecipe(recipe: EditRecipe): EditRecipe {
+export function sanitizeRecipe(recipe: Partial<EditRecipe>): EditRecipe {
+  const cx = clampFinite(recipe.crop_x ?? 0, 0, 0.95, 0);
+  const cy = clampFinite(recipe.crop_y ?? 0, 0, 0.95, 0);
+  const cw = clampFinite(recipe.crop_w ?? 1, 0.05, 1 - cx, 1 - cx);
+  const ch = clampFinite(recipe.crop_h ?? 1, 0.05, 1 - cy, 1 - cy);
+  const rawSteps = recipe.rotate_90_steps ?? 0;
+  const steps = Number.isFinite(rawSteps) ? Math.trunc(rawSteps) : 0;
   return {
-    schema_version: 1,
-    exposure_ev: clampFinite(recipe.exposure_ev, -5, 5, 0),
-    contrast: clampFinite(recipe.contrast, -100, 100, 0),
-    temperature_k: clampFinite(recipe.temperature_k, 2000, 12000, 5500),
-    tint: clampFinite(recipe.tint, -100, 100, 0),
-    saturation: clampFinite(recipe.saturation, -100, 100, 0),
+    schema_version: 2,
+    exposure_ev: clampFinite(recipe.exposure_ev ?? 0, -5, 5, 0),
+    contrast: clampFinite(recipe.contrast ?? 0, -100, 100, 0),
+    temperature_k: clampFinite(recipe.temperature_k ?? 5500, 2000, 12000, 5500),
+    tint: clampFinite(recipe.tint ?? 0, -100, 100, 0),
+    saturation: clampFinite(recipe.saturation ?? 0, -100, 100, 0),
+    highlights: clampFinite(recipe.highlights ?? 0, -100, 100, 0),
+    shadows: clampFinite(recipe.shadows ?? 0, -100, 100, 0),
+    whites: clampFinite(recipe.whites ?? 0, -100, 100, 0),
+    blacks: clampFinite(recipe.blacks ?? 0, -100, 100, 0),
+    vibrance: clampFinite(recipe.vibrance ?? 0, -100, 100, 0),
+    clarity: clampFinite(recipe.clarity ?? 0, -100, 100, 0),
+    dehaze: clampFinite(recipe.dehaze ?? 0, -100, 100, 0),
+    vignette: clampFinite(recipe.vignette ?? 0, -100, 100, 0),
+    sharpen: clampFinite(recipe.sharpen ?? 0, 0, 100, 0),
+    denoise: clampFinite(recipe.denoise ?? 0, 0, 100, 0),
+    grain: clampFinite(recipe.grain ?? 0, 0, 100, 0),
+    rotation_deg: clampFinite(recipe.rotation_deg ?? 0, -45, 45, 0),
+    rotate_90_steps: ((steps % 4) + 4) % 4,
+    flip_h: Boolean(recipe.flip_h),
+    flip_v: Boolean(recipe.flip_v),
+    keystone_v: clampFinite(recipe.keystone_v ?? 0, -50, 50, 0),
+    keystone_h: clampFinite(recipe.keystone_h ?? 0, -50, 50, 0),
+    crop_x: cx,
+    crop_y: cy,
+    crop_w: cw,
+    crop_h: ch,
   };
 }
 

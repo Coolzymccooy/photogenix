@@ -20,12 +20,33 @@ export interface ImageVariant {
 
 export function createDefaultRecipe(): EditRecipe {
   return {
-    schema_version: 1,
+    schema_version: 2,
     exposure_ev: 0,
     contrast: 0,
     temperature_k: 5500,
     tint: 0,
     saturation: 0,
+    highlights: 0,
+    shadows: 0,
+    whites: 0,
+    blacks: 0,
+    vibrance: 0,
+    clarity: 0,
+    dehaze: 0,
+    vignette: 0,
+    sharpen: 0,
+    denoise: 0,
+    grain: 0,
+    rotation_deg: 0,
+    rotate_90_steps: 0,
+    flip_h: false,
+    flip_v: false,
+    keystone_v: 0,
+    keystone_h: 0,
+    crop_x: 0,
+    crop_y: 0,
+    crop_w: 1,
+    crop_h: 1,
   };
 }
 

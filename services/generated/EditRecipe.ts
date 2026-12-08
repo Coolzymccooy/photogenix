@@ -2,6 +2,7 @@
 
 /**
  * Non-destructive parametric edit recipe shared between Rust (native + WASM) and TypeScript.
+ * Schema v2 is backwards-compatible with v1 JSON payloads via serde defaults.
  */
 export type EditRecipe = { schema_version: number, 
 /**
@@ -23,4 +24,24 @@ tint: number,
 /**
  * Rec.709 saturation (-100.0 = monochrome, 0.0 = neutral, +100.0 = 2x).
  */
-saturation: number, };
+saturation: number, highlights: number, shadows: number, whites: number, blacks: number, vibrance: number, clarity: number, dehaze: number, vignette: number, sharpen: number, denoise: number, grain: number, 
+/**
+ * Fine straighten angle in degrees (-45.0 to +45.0).
+ */
+rotation_deg: number, 
+/**
+ * 90-degree clockwise steps (0, 1, 2, 3).
+ */
+rotate_90_steps: number, flip_h: boolean, flip_v: boolean, 
+/**
+ * Vertical keystone perspective (-50.0 to +50.0).
+ */
+keystone_v: number, 
+/**
+ * Horizontal keystone perspective (-50.0 to +50.0).
+ */
+keystone_h: number, 
+/**
+ * Normalized crop box (0.0 to 1.0).
+ */
+crop_x: number, crop_y: number, crop_w: number, crop_h: number, };

@@ -108,5 +108,6 @@ src-tauri/target/
 src-tauri/gen/
 engine/target/
 engine/pkg/
+public/wasm/
 
 

@@ -10,7 +10,7 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "build": "vite build",
-    "build:engine": "cargo build -p photogenix-engine --bin engine_parity_cli && cargo build -p photogenix-engine-wasm --target wasm32-unknown-unknown --release",
+    "build:engine": "cargo build -p photogenix-engine --bin engine_parity_cli && cargo build -p photogenix-engine-wasm --target wasm32-unknown-unknown --release && node -e \"const fs=require('fs');fs.mkdirSync('public/wasm',{recursive:true});fs.copyFileSync('target/wasm32-unknown-unknown/release/photogenix_engine_wasm.wasm','public/wasm/photogenix_engine_wasm.wasm');\"",
     "build:desktop": "npm run build && tauri build",
     "build:android": "npm run build && npx cap sync android",
     "cap:init": "npx cap add android",

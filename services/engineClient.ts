@@ -16,6 +16,7 @@ export interface WasmEngineExports {
   pg_output_ptr: () => number;
   pg_output_len: () => number;
   pg_render_rgba8: (imgPtr: number, imgLen: number, rcpPtr: number, rcpLen: number) => number;
+  pg_render_rgba8_framed: (imgPtr: number, imgLen: number, rcpPtr: number, rcpLen: number) => number;
   pg_histogram_json: (imgPtr: number, imgLen: number, rcpPtr: number, rcpLen: number) => number;
   pg_export_jpeg: (
     imgPtr: number,
@@ -76,6 +77,19 @@ export class WasmEngineInstance {
     return this.runBinaryOp(imageBytes, recipe, (ip, il, rp, rl) =>
       this.exports.pg_render_rgba8(ip, il, rp, rl)
     );
+  }
+
+  renderPreviewFramed(
+    imageBytes: Uint8Array,
+    recipe: EditRecipe
+  ): { width: number; height: number; rgba: Uint8Array } {
+    const framed = this.runBinaryOp(imageBytes, recipe, (ip, il, rp, rl) =>
+      this.exports.pg_render_rgba8_framed(ip, il, rp, rl)
+    );
+    const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
+    const width = view.getUint32(0, true);
+    const height = view.getUint32(4, true);
+    return { width, height, rgba: framed.subarray(8) };
   }
 
   computeHistogram(imageBytes: Uint8Array, recipe: EditRecipe): HistogramData {
@@ -169,4 +183,73 @@ export async function exportDesktopBinary(
   if (format === 'jpeg') headers['x-photogenix-quality'] = String(quality);
   const buf = await invoke<ArrayBuffer>(cmd, imageBytes, { headers });
   return new Uint8Array(buf);
+}
+
+let cachedWebWasmPromise: Promise<WasmEngineInstance> | null = null;
+
+export async function getWebWasmEngine(): Promise<WasmEngineInstance> {
+  if (!cachedWebWasmPromise) {
+    cachedWebWasmPromise = fetch('/wasm/photogenix_engine_wasm.wasm')
+      .then((res) => {
+        if (!res.ok) throw new Error(`WASM_LOAD_HTTP_${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((buf) => instantiateWasmEngine(buf))
+      .catch((err) => {
+        cachedWebWasmPromise = null;
+        throw err;
+      });
+  }
+  return cachedWebWasmPromise;
+}
+
+/**
+ * Unified preview renderer: uses native Rust Tauri binary IPC on Desktop, or
+ * the compiled WASM Rust engine on Web, returning exact rendered dims + RGBA8 bytes.
+ */
+export async function renderFramedUnified(
+  imageBytes: Uint8Array,
+  recipe: EditRecipe
+): Promise<{ width: number; height: number; rgba: Uint8Array }> {
+  if (typeof window !== 'undefined' && isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const buf = await invoke<ArrayBuffer>('engine_render_preview_framed', imageBytes, {
+      headers: { 'x-photogenix-recipe': JSON.stringify(recipe) },
+    });
+    const framed = new Uint8Array(buf);
+    const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
+    return {
+      width: view.getUint32(0, true),
+      height: view.getUint32(4, true),
+      rgba: framed.subarray(8),
+    };
+  }
+  const wasm = await getWebWasmEngine();
+  return wasm.renderPreviewFramed(imageBytes, recipe);
+}
+
+export async function computeHistogramUnified(
+  imageBytes: Uint8Array,
+  recipe: EditRecipe
+): Promise<HistogramData> {
+  if (typeof window !== 'undefined' && isTauriRuntime()) {
+    return computeHistogramDesktopBinary(imageBytes, recipe);
+  }
+  const wasm = await getWebWasmEngine();
+  return wasm.computeHistogram(imageBytes, recipe);
+}
+
+export async function exportImageUnified(
+  imageBytes: Uint8Array,
+  recipe: EditRecipe,
+  format: 'jpeg' | 'tiff16',
+  quality = 92
+): Promise<Uint8Array> {
+  if (typeof window !== 'undefined' && isTauriRuntime()) {
+    return exportDesktopBinary(imageBytes, recipe, format, quality);
+  }
+  const wasm = await getWebWasmEngine();
+  return format === 'tiff16'
+    ? wasm.exportTiff16(imageBytes, recipe)
+    : wasm.exportJpeg(imageBytes, recipe, quality);
 }

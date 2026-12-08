@@ -7,6 +7,7 @@ import {
   DEVELOP_FRAGMENT_SHADER_ES3,
   MAX_PREVIEW_CHANNEL_DELTA,
   evaluateShaderPixelCpu,
+  sanitizeRecipe,
 } from '../services/webglPreview';
 import type { EditRecipe } from '../services/generated/EditRecipe';
 
@@ -36,10 +37,17 @@ describe('WebGL2 preview shader tolerance vs Rust crate', () => {
     const wasm = await instantiateWasmEngine(fs.readFileSync(WASM_PATH));
 
     const recipes: EditRecipe[] = [
-      { schema_version: 1, exposure_ev: 0, contrast: 0, temperature_k: 5500, tint: 0, saturation: 0 },
-      { schema_version: 1, exposure_ev: 0.65, contrast: 24, temperature_k: 6800, tint: 12, saturation: 18 },
-      { schema_version: 1, exposure_ev: -0.5, contrast: -20, temperature_k: 4100, tint: -15, saturation: -65 },
-      { schema_version: 1, exposure_ev: 8, contrast: 150, temperature_k: 15000, tint: 150, saturation: 200 },
+      sanitizeRecipe({ exposure_ev: 0, contrast: 0, temperature_k: 5500, tint: 0, saturation: 0 }),
+      sanitizeRecipe({ exposure_ev: 0.65, contrast: 24, temperature_k: 6800, tint: 12, saturation: 18 }),
+      sanitizeRecipe({ exposure_ev: -0.5, contrast: -20, temperature_k: 4100, tint: -15, saturation: -65 }),
+      {
+        ...sanitizeRecipe({}),
+        exposure_ev: 8,
+        contrast: 150,
+        temperature_k: 15000,
+        tint: 150,
+        saturation: 200,
+      },
     ];
 
     let observedMaxDelta = 0;
@@ -56,5 +64,9 @@ describe('WebGL2 preview shader tolerance vs Rust crate', () => {
       }
     }
     expect(observedMaxDelta).toBeLessThanOrEqual(MAX_PREVIEW_CHANNEL_DELTA);
+
+    // Non-finite rotate_90_steps falls back safely to 0
+    expect(sanitizeRecipe({ rotate_90_steps: Number.NaN }).rotate_90_steps).toBe(0);
+    expect(sanitizeRecipe({ rotate_90_steps: Number.POSITIVE_INFINITY }).rotate_90_steps).toBe(0);
   });
 });

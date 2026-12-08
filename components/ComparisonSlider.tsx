@@ -13,6 +13,7 @@ interface ComparisonSliderProps {
   onCoordinateSelect?: (x: number, y: number) => void;
   spotRadius?: number;
   onRefresh?: () => void;
+  showGrid?: boolean;
 }
 
 export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
@@ -24,7 +25,8 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
   isCoordinateMode = false,
   onCoordinateSelect,
   spotRadius = 15,
-  onRefresh
+  onRefresh,
+  showGrid = false,
 }) => {
   const [sliderPosition, setSliderPosition] = useState(50);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -43,21 +45,24 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
   
   const containerRef = useRef<HTMLDivElement>(null);
   const isDragging = useRef(false);
+  const prevItemIdRef = useRef(itemId);
 
   useEffect(() => {
+    const itemChanged = prevItemIdRef.current !== itemId;
+    prevItemIdRef.current = itemId;
+
     if (internalBefore !== beforeImage) {
-        setInternalBefore(beforeImage);
-        setBeforeLoaded(false);
+      setInternalBefore(beforeImage);
+      setBeforeLoaded(false);
     }
-  }, [beforeImage, internalBefore]);
-
-  useEffect(() => {
     if (internalAfter !== afterImage) {
-        setInternalAfter(afterImage);
+      setInternalAfter(afterImage);
+      if (itemChanged) {
         setAfterLoaded(false);
-        setComputedAspectRatio(null); 
+        setComputedAspectRatio(null);
+      }
     }
-  }, [afterImage, internalAfter]);
+  }, [itemId, beforeImage, afterImage, internalBefore, internalAfter]);
 
   const handleAfterLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
@@ -127,7 +132,6 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
     <div className={isExpanded ? "fixed inset-0 z-[100] bg-base flex flex-col items-center justify-center p-8" : "relative w-full h-full flex items-center justify-center overflow-hidden p-6"}>
       <div 
         ref={containerRef}
-        key={internalAfter} 
         className={`relative max-w-full max-h-full select-none overflow-hidden rounded-sm group transform-gpu bg-ground border border-line ${isCoordinateMode ? 'cursor-none border-accent-line' : 'cursor-default'}`}
         style={{ 
           aspectRatio: computedAspectRatio || 'auto',
@@ -137,7 +141,7 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
           backfaceVisibility: 'hidden',
           WebkitBackfaceVisibility: 'hidden',
           transform: `translateZ(0) scale(${zoom})`,
-          transition: isDragging.current ? 'none' : 'aspect-ratio 0.5s ease-in-out, transform 0.2s ease-out'
+          transition: isDragging.current ? 'none' : 'transform 0.2s ease-out'
         }}
         onMouseEnter={() => setIsHovering(true)}
         onMouseLeave={() => setIsHovering(false)}
@@ -224,6 +228,15 @@ export const ComparisonSlider: React.FC<ComparisonSliderProps> = React.memo(({
         <div className="absolute bottom-3 right-3 bg-ground/90 text-pg-text text-[11px] font-medium px-2.5 py-1 rounded-sm border border-accent-line z-30">
           Edited
         </div>
+
+        {showGrid && (
+          <div className="absolute inset-0 pointer-events-none z-20" aria-hidden="true">
+            <div className="absolute top-1/3 inset-x-0 h-px bg-white/30" />
+            <div className="absolute top-2/3 inset-x-0 h-px bg-white/30" />
+            <div className="absolute left-1/3 inset-y-0 w-px bg-white/30" />
+            <div className="absolute left-2/3 inset-y-0 w-px bg-white/30" />
+          </div>
+        )}
       </div>
 
       <div className="absolute top-4 right-4 z-50 flex flex-col gap-2">

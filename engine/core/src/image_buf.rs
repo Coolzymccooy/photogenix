@@ -66,14 +66,13 @@ impl LinearImage16 {
     }
 }
 
-/// Decodes JPEG, PNG, or TIFF (8-bit or 16-bit) bytes into a 16-bit linear RGB working image.
+/// Decodes JPEG, PNG, or TIFF (8-bit or 16-bit, RGB or grayscale) into 16-bit linear RGB.
 /// On native builds with `--features libraw`, falls back to LibRaw for camera RAW formats.
 pub fn decode_image_bytes(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
     if bytes.is_empty() {
         return Err(EngineError::DecodeError("empty input buffer".to_string()));
     }
 
-    // Attempt standard raster decode first when magic bytes identify JPEG/PNG/TIFF.
     let guessed = image::guess_format(bytes).ok();
     if matches!(
         guessed,
@@ -84,7 +83,6 @@ pub fn decode_image_bytes(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
         }
     }
 
-    // Try LibRaw for camera RAW (CR2/CR3/NEF/ARW/DNG/RAF/ORF/RW2/PEF etc.) when enabled.
     #[cfg(feature = "libraw")]
     {
         if let Ok(raw_img) = decode_raw_with_libraw(bytes) {
@@ -92,7 +90,6 @@ pub fn decode_image_bytes(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
         }
     }
 
-    // Fallback attempt via `image` in case format guess missed.
     if let Ok(decoded) = image::load_from_memory(bytes) {
         return dynamic_to_linear16(decoded);
     }
@@ -121,8 +118,6 @@ fn dynamic_to_linear16(img: DynamicImage) -> Result<LinearImage16, EngineError> 
     match img {
         DynamicImage::ImageRgb16(buf) => {
             for p in buf.pixels() {
-                // Assume 16-bit TIFF/PNG inputs may be sRGB-encoded unless linear;
-                // convert via exact sRGB -> linear into working space.
                 for &ch in &p.0 {
                     let lin = srgb_to_linear(f32::from(ch) / 65535.0);
                     pixels.push(linear_f32_to_u16(lin));
@@ -185,7 +180,6 @@ fn decode_raw_with_libraw(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
         )));
     }
 
-    // rsraw outputs 16-bit gamma-encoded sRGB by default; linearize into 16-bit linear working space.
     let mut pixels = Vec::with_capacity(data.len());
     for &ch in data {
         let lin = srgb_to_linear(f32::from(ch) / 65535.0);
@@ -195,52 +189,304 @@ fn decode_raw_with_libraw(bytes: &[u8]) -> Result<LinearImage16, EngineError> {
     LinearImage16::from_rgb16(width, height, pixels, true)
 }
 
-/// Renders a 16-bit linear image through `EditRecipe` into a new 16-bit linear image.
-pub fn render_linear16(src: &LinearImage16, recipe: &EditRecipe) -> LinearImage16 {
-    let rcp = recipe.sanitized();
-    let mut out = Vec::with_capacity(src.pixels.len());
-    for chunk in src.pixels.as_chunks::<3>().0 {
-        let rgb = [
-            f32::from(chunk[0]) / 65535.0,
-            f32::from(chunk[1]) / 65535.0,
-            f32::from(chunk[2]) / 65535.0,
-        ];
-        let adjusted = apply_recipe_linear_rgb(rgb, &rcp);
-        out.push(linear_f32_to_u16(adjusted[0]));
-        out.push(linear_f32_to_u16(adjusted[1]));
-        out.push(linear_f32_to_u16(adjusted[2]));
+/// Bilinear sample from `LinearImage16` at fractional pixel coordinates.
+#[inline]
+fn sample_bilinear(img: &LinearImage16, fx: f32, fy: f32) -> [u16; 3] {
+    let w = img.width as i32;
+    let h = img.height as i32;
+    let x0 = (libm::floorf(fx) as i32).clamp(0, w - 1);
+    let y0 = (libm::floorf(fy) as i32).clamp(0, h - 1);
+    let x1 = (x0 + 1).clamp(0, w - 1);
+    let y1 = (y0 + 1).clamp(0, h - 1);
+    let tx = (fx - x0 as f32).clamp(0.0, 1.0);
+    let ty = (fy - y0 as f32).clamp(0.0, 1.0);
+
+    let px = |x: i32, y: i32| -> [f32; 3] {
+        let idx = ((y as usize) * (img.width as usize) + (x as usize)) * 3;
+        [
+            f32::from(img.pixels[idx]),
+            f32::from(img.pixels[idx + 1]),
+            f32::from(img.pixels[idx + 2]),
+        ]
+    };
+    let c00 = px(x0, y0);
+    let c10 = px(x1, y0);
+    let c01 = px(x0, y1);
+    let c11 = px(x1, y1);
+
+    let mut out = [0u16; 3];
+    for ch in 0..3 {
+        let top = c00[ch] + (c10[ch] - c00[ch]) * tx;
+        let bot = c01[ch] + (c11[ch] - c01[ch]) * tx;
+        out[ch] = (top + (bot - top) * ty).round().clamp(0.0, 65535.0) as u16;
     }
+    out
+}
+
+/// Applies Flip -> 90° rotation -> Straighten + Keystone -> Normalized Crop.
+fn apply_geometry(src: &LinearImage16, rcp: &EditRecipe) -> LinearImage16 {
+    if !rcp.has_geometry_ops() {
+        return src.clone();
+    }
+
+    // Step A: discrete 90-degree rotation + flips (exact lossless pixel permutation)
+    let steps = rcp.rotate_90_steps.rem_euclid(4);
+    let (rw, rh) = if steps % 2 == 1 {
+        (src.height, src.width)
+    } else {
+        (src.width, src.height)
+    };
+    let mut oriented = vec![0u16; (rw as usize) * (rh as usize) * 3];
+    for y in 0..src.height {
+        for x in 0..src.width {
+            let sx = if rcp.flip_h { src.width - 1 - x } else { x };
+            let sy = if rcp.flip_v { src.height - 1 - y } else { y };
+            let (dx, dy) = match steps {
+                1 => (src.height - 1 - sy, sx),
+                2 => (src.width - 1 - sx, src.height - 1 - sy),
+                3 => (sy, src.width - 1 - sx),
+                _ => (sx, sy),
+            };
+            let s_idx = ((y as usize) * (src.width as usize) + (x as usize)) * 3;
+            let d_idx = ((dy as usize) * (rw as usize) + (dx as usize)) * 3;
+            oriented[d_idx..d_idx + 3].copy_from_slice(&src.pixels[s_idx..s_idx + 3]);
+        }
+    }
+    let oriented_img = LinearImage16 {
+        width: rw,
+        height: rh,
+        is_raw: src.is_raw,
+        pixels: oriented,
+    };
+
+    // Step B: crop box + optional fine straighten / keystone warp
+    if rw == 0 || rh == 0 {
+        return oriented_img;
+    }
+    let crop_x0 = ((rcp.crop_x * rw as f32).round() as u32).min(rw - 1);
+    let crop_y0 = ((rcp.crop_y * rh as f32).round() as u32).min(rh - 1);
+    let out_w = ((rcp.crop_w * rw as f32).round() as u32).clamp(1, rw - crop_x0);
+    let out_h = ((rcp.crop_h * rh as f32).round() as u32).clamp(1, rh - crop_y0);
+
+    let has_warp = rcp.rotation_deg.abs() > 1e-4
+        || rcp.keystone_v.abs() > 1e-4
+        || rcp.keystone_h.abs() > 1e-4;
+
+    if !has_warp {
+        let mut cropped = Vec::with_capacity((out_w as usize) * (out_h as usize) * 3);
+        for y in 0..out_h {
+            let sy = (crop_y0 + y).min(rh - 1);
+            let row_start = ((sy as usize) * (rw as usize) + (crop_x0 as usize)) * 3;
+            cropped.extend_from_slice(&oriented_img.pixels[row_start..row_start + (out_w as usize) * 3]);
+        }
+        return LinearImage16 {
+            width: out_w,
+            height: out_h,
+            is_raw: src.is_raw,
+            pixels: cropped,
+        };
+    }
+
+    let rad = -rcp.rotation_deg * core::f32::consts::PI / 180.0;
+    let cos_a = libm::cosf(rad);
+    let sin_a = libm::sinf(rad);
+    let kv = rcp.keystone_v / 100.0 * 0.45;
+    let kh = rcp.keystone_h / 100.0 * 0.45;
+    let cx = (rw as f32 - 1.0) * 0.5;
+    let cy = (rh as f32 - 1.0) * 0.5;
+    let half_w = (rw as f32 * 0.5).max(1.0);
+    let half_h = (rh as f32 * 0.5).max(1.0);
+
+    let mut out = Vec::with_capacity((out_w as usize) * (out_h as usize) * 3);
+    for y in 0..out_h {
+        let ny = ((crop_y0 + y) as f32 - cy) / half_h;
+        for x in 0..out_w {
+            let nx = ((crop_x0 + x) as f32 - cx) / half_w;
+            // Inverse perspective keystone + rotation
+            let denom = (1.0 + kv * ny + kh * nx).max(0.25);
+            let px_n = nx / denom;
+            let py_n = ny / denom;
+            let rx = px_n * half_w;
+            let ry = py_n * half_h;
+            let sx = rx * cos_a - ry * sin_a + cx;
+            let sy = rx * sin_a + ry * cos_a + cy;
+            let s = sample_bilinear(&oriented_img, sx, sy);
+            out.extend_from_slice(&s);
+        }
+    }
+
     LinearImage16 {
-        width: src.width,
-        height: src.height,
+        width: out_w,
+        height: out_h,
         is_raw: src.is_raw,
         pixels: out,
     }
 }
 
-/// Renders a 16-bit linear image through `EditRecipe` into binary sRGB RGBA8 bytes (`width * height * 4`).
-pub fn render_rgba8(src: &LinearImage16, recipe: &EditRecipe) -> Vec<u8> {
+/// Deterministic spatial hash in [-1.0, 1.0] for bit-exact film grain across native and WASM.
+#[inline]
+fn deterministic_grain(x: u32, y: u32) -> f32 {
+    let mut h = x.wrapping_mul(374_761_393).wrapping_add(y.wrapping_mul(668_265_263));
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    h ^= h >> 16;
+    ((h & 0xffff) as f32 / 32767.5) - 1.0
+}
+
+/// Applies spatial detail passes (Denoise, Clarity, Sharpening) on linear f32 RGB buffer.
+fn apply_spatial_detail(buf: &mut [[f32; 3]], width: usize, height: usize, rcp: &EditRecipe) {
+    let needs_spatial = rcp.denoise > 1e-4 || rcp.clarity.abs() > 1e-4 || rcp.sharpen > 1e-4;
+    if !needs_spatial || width < 3 || height < 3 {
+        return;
+    }
+
+    let snapshot = buf.to_vec();
+    let denoise_w = (rcp.denoise / 100.0) * 0.55;
+    let clarity_w = (rcp.clarity / 100.0) * 0.45;
+    let sharp_w = (rcp.sharpen / 100.0) * 0.75;
+
+    for y in 0..height {
+        let y0 = y.saturating_sub(1);
+        let y2 = (y + 1).min(height - 1);
+        for x in 0..width {
+            let x0 = x.saturating_sub(1);
+            let x2 = (x + 1).min(width - 1);
+            let c = snapshot[y * width + x];
+
+            let mut avg = [0.0f32; 3];
+            for ny in [y0, y, y2] {
+                for nx in [x0, x, x2] {
+                    let p = snapshot[ny * width + nx];
+                    avg[0] += p[0];
+                    avg[1] += p[1];
+                    avg[2] += p[2];
+                }
+            }
+            avg[0] /= 9.0;
+            avg[1] /= 9.0;
+            avg[2] /= 9.0;
+
+            let mut cur = c;
+            if denoise_w > 1e-4 {
+                for ch in 0..3 {
+                    cur[ch] = cur[ch] + (avg[ch] - cur[ch]) * denoise_w;
+                }
+            }
+            let detail_gain = clarity_w + sharp_w;
+            if detail_gain.abs() > 1e-4 {
+                for ch in 0..3 {
+                    cur[ch] = (cur[ch] + (cur[ch] - avg[ch]) * detail_gain).clamp(0.0, 1.0);
+                }
+            }
+            buf[y * width + x] = cur;
+        }
+    }
+}
+
+/// Core float linear renderer shared by `render_linear16`, `render_rgba8`, and exports.
+fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec<[f32; 3]>) {
     let rcp = recipe.sanitized();
-    let pixel_count = (src.width as usize) * (src.height as usize);
-    let mut rgba = Vec::with_capacity(pixel_count * 4);
-    for chunk in src.pixels.as_chunks::<3>().0 {
+    let geom = apply_geometry(src, &rcp);
+    let w = geom.width as usize;
+    let h = geom.height as usize;
+
+    let mut linear = Vec::with_capacity(w * h);
+    for chunk in geom.pixels.as_chunks::<3>().0 {
         let rgb = [
             f32::from(chunk[0]) / 65535.0,
             f32::from(chunk[1]) / 65535.0,
             f32::from(chunk[2]) / 65535.0,
         ];
-        let adjusted = apply_recipe_linear_rgb(rgb, &rcp);
-        rgba.push(linear_f32_to_srgb_u8(adjusted[0]));
-        rgba.push(linear_f32_to_srgb_u8(adjusted[1]));
-        rgba.push(linear_f32_to_srgb_u8(adjusted[2]));
+        linear.push(apply_recipe_linear_rgb(rgb, &rcp));
+    }
+
+    apply_spatial_detail(&mut linear, w, h, &rcp);
+
+    // Post-crop elliptical vignette + deterministic film grain
+    let has_vig = rcp.vignette.abs() > 1e-4;
+    let has_grain = rcp.grain > 1e-4;
+    if has_vig || has_grain {
+        let vig_strength = rcp.vignette / 100.0;
+        let grain_amp = (rcp.grain / 100.0) * 0.055;
+        let inv_w = 1.0 / (w as f32).max(1.0);
+        let inv_h = 1.0 / (h as f32).max(1.0);
+
+        for y in 0..h {
+            let ny = (y as f32 + 0.5) * inv_h * 2.0 - 1.0;
+            for x in 0..w {
+                let nx = (x as f32 + 0.5) * inv_w * 2.0 - 1.0;
+                let idx = y * w + x;
+                let mut p = linear[idx];
+
+                if has_vig {
+                    let r2 = (nx * nx + ny * ny).min(2.0);
+                    let falloff = (r2 * 0.5).clamp(0.0, 1.0);
+                    let factor = (1.0 + vig_strength * falloff * falloff).clamp(0.15, 1.85);
+                    p[0] *= factor;
+                    p[1] *= factor;
+                    p[2] *= factor;
+                }
+
+                if has_grain {
+                    let n = deterministic_grain(x as u32, y as u32) * grain_amp;
+                    p[0] += n;
+                    p[1] += n;
+                    p[2] += n;
+                }
+
+                linear[idx] = [p[0].clamp(0.0, 1.0), p[1].clamp(0.0, 1.0), p[2].clamp(0.0, 1.0)];
+            }
+        }
+    }
+
+    (geom.width, geom.height, linear)
+}
+
+/// Renders a 16-bit linear image through `EditRecipe` into a new 16-bit linear image.
+pub fn render_linear16(src: &LinearImage16, recipe: &EditRecipe) -> LinearImage16 {
+    let (width, height, linear) = render_linear_f32(src, recipe);
+    let mut out = Vec::with_capacity(linear.len() * 3);
+    for px in linear {
+        out.push(linear_f32_to_u16(px[0]));
+        out.push(linear_f32_to_u16(px[1]));
+        out.push(linear_f32_to_u16(px[2]));
+    }
+    LinearImage16 {
+        width,
+        height,
+        is_raw: src.is_raw,
+        pixels: out,
+    }
+}
+
+/// Renders a 16-bit linear image through `EditRecipe` into binary sRGB RGBA8 bytes (`w * h * 4`).
+pub fn render_rgba8(src: &LinearImage16, recipe: &EditRecipe) -> Vec<u8> {
+    let (_w, _h, linear) = render_linear_f32(src, recipe);
+    let mut rgba = Vec::with_capacity(linear.len() * 4);
+    for px in linear {
+        rgba.push(linear_f32_to_srgb_u8(px[0]));
+        rgba.push(linear_f32_to_srgb_u8(px[1]));
+        rgba.push(linear_f32_to_srgb_u8(px[2]));
         rgba.push(255);
     }
     rgba
 }
 
+/// Renders RGBA8 alongside output dimensions (needed when crop/rotate changes dimensions).
+pub fn render_rgba8_with_dims(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec<u8>) {
+    let (w, h, linear) = render_linear_f32(src, recipe);
+    let mut rgba = Vec::with_capacity(linear.len() * 4);
+    for px in linear {
+        rgba.push(linear_f32_to_srgb_u8(px[0]));
+        rgba.push(linear_f32_to_srgb_u8(px[1]));
+        rgba.push(linear_f32_to_srgb_u8(px[2]));
+        rgba.push(255);
+    }
+    (w, h, rgba)
+}
+
 /// Computes a 256-bin RGB + Rec.709 luminance histogram directly from the crate's rendered output.
 pub fn compute_histogram(src: &LinearImage16, recipe: &EditRecipe) -> HistogramData {
-    let rgba = render_rgba8(src, recipe);
+    let (w, h, rgba) = render_rgba8_with_dims(src, recipe);
     let mut r = vec![0u32; 256];
     let mut g = vec![0u32; 256];
     let mut b = vec![0u32; 256];
@@ -272,7 +518,7 @@ pub fn compute_histogram(src: &LinearImage16, recipe: &EditRecipe) -> HistogramD
         g,
         b,
         luma,
-        pixel_count: src.width * src.height,
+        pixel_count: w * h,
         clipped_shadows,
         clipped_highlights,
     }
@@ -284,8 +530,8 @@ pub fn export_jpeg(
     recipe: &EditRecipe,
     quality: u8,
 ) -> Result<Vec<u8>, EngineError> {
-    let rgba = render_rgba8(src, recipe);
-    let mut rgb = Vec::with_capacity((src.width as usize) * (src.height as usize) * 3);
+    let (w, h, rgba) = render_rgba8_with_dims(src, recipe);
+    let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
     for px in rgba.as_chunks::<4>().0 {
         rgb.push(px[0]);
         rgb.push(px[1]);
@@ -295,23 +541,17 @@ pub fn export_jpeg(
     let q = quality.clamp(1, 100);
     let mut encoder = JpegEncoder::new_with_quality(&mut out, q);
     encoder
-        .encode(&rgb, src.width, src.height, image::ExtendedColorType::Rgb8)
+        .encode(&rgb, w, h, image::ExtendedColorType::Rgb8)
         .map_err(|e| EngineError::EncodeError(e.to_string()))?;
     Ok(out)
 }
 
 /// Full-resolution 16-bit sRGB TIFF export from the crate.
 pub fn export_tiff16(src: &LinearImage16, recipe: &EditRecipe) -> Result<Vec<u8>, EngineError> {
-    let rcp = recipe.sanitized();
-    let mut srgb16 = Vec::with_capacity(src.pixels.len());
-    for chunk in src.pixels.as_chunks::<3>().0 {
-        let rgb = [
-            f32::from(chunk[0]) / 65535.0,
-            f32::from(chunk[1]) / 65535.0,
-            f32::from(chunk[2]) / 65535.0,
-        ];
-        let adjusted = apply_recipe_linear_rgb(rgb, &rcp);
-        for c in adjusted {
+    let (w, h, linear) = render_linear_f32(src, recipe);
+    let mut srgb16 = Vec::with_capacity(linear.len() * 3);
+    for px in linear {
+        for c in px {
             let encoded = crate::color::linear_to_srgb(c);
             srgb16.push((encoded * 65535.0).round().clamp(0.0, 65535.0) as u16);
         }
@@ -321,7 +561,7 @@ pub fn export_tiff16(src: &LinearImage16, recipe: &EditRecipe) -> Result<Vec<u8>
     let mut encoder =
         TiffEncoder::new(&mut cursor).map_err(|e| EngineError::EncodeError(e.to_string()))?;
     encoder
-        .write_image::<RGB16>(src.width, src.height, &srgb16)
+        .write_image::<RGB16>(w, h, &srgb16)
         .map_err(|e| EngineError::EncodeError(e.to_string()))?;
     Ok(cursor.into_inner())
 }

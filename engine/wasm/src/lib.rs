@@ -7,7 +7,8 @@
 //!    `WebAssembly.instantiate` execution and native-vs-WASM byte parity tests.
 
 use photogenix_engine::{
-    compute_histogram, decode_image_bytes, export_jpeg, export_tiff16, render_rgba8, EditRecipe,
+    compute_histogram, decode_image_bytes, export_jpeg, export_tiff16, render_rgba8,
+    render_rgba8_with_dims, EditRecipe,
 };
 use std::alloc::{alloc, dealloc, Layout};
 use std::cell::RefCell;
@@ -142,6 +143,30 @@ pub unsafe extern "C" fn pg_render_rgba8(
         return -2;
     };
     store_output(render_rgba8(&img, &recipe)) as i32
+}
+
+/// # Safety
+/// Pointers must reference valid buffers in WASM linear memory.
+/// Returns `[width: u32 LE, height: u32 LE, ...rgba8]` so crops/rotations carry exact output dims.
+#[no_mangle]
+pub unsafe extern "C" fn pg_render_rgba8_framed(
+    img_ptr: *const u8,
+    img_len: usize,
+    rcp_ptr: *const u8,
+    rcp_len: usize,
+) -> i32 {
+    let Ok((img_bytes, recipe)) = read_inputs(img_ptr, img_len, rcp_ptr, rcp_len) else {
+        return -1;
+    };
+    let Ok(img) = decode_image_bytes(img_bytes) else {
+        return -2;
+    };
+    let (w, h, rgba) = render_rgba8_with_dims(&img, &recipe);
+    let mut framed = Vec::with_capacity(8 + rgba.len());
+    framed.extend_from_slice(&w.to_le_bytes());
+    framed.extend_from_slice(&h.to_le_bytes());
+    framed.extend_from_slice(&rgba);
+    store_output(framed) as i32
 }
 
 /// # Safety

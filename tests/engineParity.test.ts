@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
+import sharp from 'sharp';
 import { instantiateWasmEngine } from '../services/engineClient';
 import type { EditRecipe } from '../services/generated/EditRecipe';
 
@@ -11,12 +12,33 @@ const NATIVE_CLI = path.join(root, 'target/debug/engine_parity_cli');
 const SAMPLE_IMG = path.join(root, 'design/prototype/assets/portrait-glasses.jpg');
 
 const TEST_RECIPE: EditRecipe = {
-  schema_version: 1,
+  schema_version: 2,
   exposure_ev: 0.45,
   contrast: 18,
   temperature_k: 6400,
   tint: -8,
   saturation: 22,
+  highlights: -20,
+  shadows: 18,
+  whites: 5,
+  blacks: -6,
+  vibrance: 14,
+  clarity: 12,
+  dehaze: 8,
+  vignette: -18,
+  sharpen: 20,
+  denoise: 10,
+  grain: 12,
+  rotation_deg: 3.5,
+  rotate_90_steps: 1,
+  flip_h: true,
+  flip_v: false,
+  keystone_v: -12,
+  keystone_h: 8,
+  crop_x: 0.05,
+  crop_y: 0.05,
+  crop_w: 0.9,
+  crop_h: 0.9,
 };
 
 describe('Native Rust vs WASM engine parity', () => {
@@ -77,5 +99,31 @@ describe('Native Rust vs WASM engine parity', () => {
     );
     expect(wasmTiff.length).toBeGreaterThan(wasmJpg.length);
     expect(Buffer.compare(Buffer.from(wasmTiff), Buffer.from(nativeTiff))).toBe(0);
+
+    // 5. Tiny 1x1 and 10x10 extreme crop edge-cases never trap in WASM
+    const extremeCropRecipe: EditRecipe = {
+      ...TEST_RECIPE,
+      rotation_deg: 0,
+      rotate_90_steps: 0,
+      flip_h: false,
+      flip_v: false,
+      keystone_v: 0,
+      keystone_h: 0,
+      crop_x: 0.95,
+      crop_y: 0.95,
+      crop_w: 0.05,
+      crop_h: 0.05,
+    };
+    for (const dim of [1, 10]) {
+      const tinyPng = await sharp({
+        create: { width: dim, height: dim, channels: 3, background: { r: 120, g: 140, b: 160 } },
+      })
+        .png()
+        .toBuffer();
+      const framed = wasm.renderPreviewFramed(new Uint8Array(tinyPng), extremeCropRecipe);
+      expect(framed.width).toBeGreaterThanOrEqual(1);
+      expect(framed.height).toBeGreaterThanOrEqual(1);
+      expect(framed.rgba.length).toBe(framed.width * framed.height * 4);
+    }
   }, 30_000);
 });

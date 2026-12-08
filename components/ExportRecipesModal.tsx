@@ -1,0 +1,273 @@
+import React, { useEffect, useState } from 'react';
+import type { EditRecipe } from '../services/generated/EditRecipe';
+import {
+  DEFAULT_EXPORT_RECIPES,
+  formatExportFilename,
+  type ExportRecipeConfig,
+} from '../services/developPresets';
+import { exportImageUnified } from '../services/engineClient';
+import { Button } from './ui/Button';
+import { X, Download } from 'lucide-react';
+
+interface ExportRecipesModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  sourceUrl: string | null;
+  sourceFilename: string;
+  variantLabel: string;
+  recipe: EditRecipe;
+}
+
+export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
+  isOpen,
+  onClose,
+  sourceUrl,
+  sourceFilename,
+  variantLabel,
+  recipe,
+}) => {
+  const [recipes, setRecipes] = useState<ExportRecipeConfig[]>(() =>
+    DEFAULT_EXPORT_RECIPES.map((r) => ({ ...r }))
+  );
+  const [activeId, setActiveId] = useState<string>(DEFAULT_EXPORT_RECIPES[0].id);
+  const [jobName, setJobName] = useState('PhotoGenix_Shoot');
+  const [isExporting, setIsExporting] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setStatusMessage(null);
+  }, [isOpen, sourceUrl]);
+
+  if (!isOpen) return null;
+
+  const active = recipes.find((r) => r.id === activeId) || recipes[0];
+  const enabledRecipes = recipes.filter((r) => r.enabled);
+
+  const updateActive = (patch: Partial<ExportRecipeConfig>) => {
+    setRecipes((prev) => prev.map((r) => (r.id === active.id ? { ...r, ...patch } : r)));
+  };
+
+  const handleRunExport = async () => {
+    if (!sourceUrl || enabledRecipes.length === 0 || isExporting) return;
+    setIsExporting(true);
+    setStatusMessage(null);
+    try {
+      const resp = await fetch(sourceUrl);
+      if (!resp.ok) {
+        throw new Error('Could not read the source photo for export.');
+      }
+      const imageBytes = new Uint8Array(await resp.arrayBuffer());
+
+      for (let i = 0; i < enabledRecipes.length; i += 1) {
+        const rec = enabledRecipes[i];
+        const exported = await exportImageUnified(imageBytes, recipe, rec.format, rec.quality);
+        const mime = rec.format === 'tiff16' ? 'image/tiff' : 'image/jpeg';
+        const blob = new Blob([exported], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = formatExportFilename(
+          rec.namingPattern,
+          { job: jobName, filename: sourceFilename, variant: variantLabel, seq: i + 1 },
+          rec.format
+        );
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }
+
+      setStatusMessage(`Exported ${enabledRecipes.length} file${enabledRecipes.length === 1 ? '' : 's'} via Rust engine.`);
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (rawMsg.includes('WASM_ENGINE_ERROR')) {
+        setStatusMessage(
+          'Could not decode this file in the browser engine. Develop RAW files first or export from the desktop app.'
+        );
+      } else {
+        setStatusMessage(rawMsg || 'Export failed.');
+      }
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[120] bg-ground/80 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="export-recipes-title"
+    >
+      <div className="w-full max-w-[780px] bg-pane border border-line-strong rounded-md overflow-hidden flex flex-col">
+        <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+          <h2 id="export-recipes-title" className="text-base font-semibold text-pg-text">
+            Export recipes
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close export dialog"
+            className="w-7 h-7 flex items-center justify-center rounded-sm text-pg-text-2 hover:bg-elevated hover:text-pg-text"
+          >
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] min-h-[320px]">
+          <div className="p-3 border-b md:border-b-0 md:border-r border-line space-y-2">
+            <div className="flex items-center justify-between text-xs text-pg-text-2">
+              <span className="font-semibold">Recipes</span>
+              <span className="font-mono text-[11px] text-pg-text-3">{enabledRecipes.length} active</span>
+            </div>
+            {recipes.map((r) => (
+              <div
+                key={r.id}
+                className={`p-2 rounded-sm border flex items-center justify-between gap-2 ${
+                  r.id === active.id
+                    ? 'bg-accent-tint border-accent-line'
+                    : 'bg-sunken border-line hover:bg-elevated'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <input
+                    type="checkbox"
+                    aria-label={`Enable ${r.name}`}
+                    checked={r.enabled}
+                    onChange={(e) => {
+                      setRecipes((prev) =>
+                        prev.map((x) => (x.id === r.id ? { ...x, enabled: e.target.checked } : x))
+                      );
+                    }}
+                    className="accent-accent shrink-0"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setActiveId(r.id)}
+                    aria-pressed={r.id === active.id}
+                    className="text-left text-xs text-pg-text truncate flex-1 hover:text-accent-line"
+                  >
+                    {r.name}
+                  </button>
+                </div>
+                <span className="text-[11px] font-mono px-1.5 py-0.5 rounded-sm bg-ground border border-line text-pg-text-2 shrink-0">
+                  {r.format === 'tiff16' ? 'TIFF' : 'JPEG'}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="p-4 space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label htmlFor="exp-format" className="text-[11px] font-medium text-pg-text-2 block">
+                  Format
+                </label>
+                <select
+                  id="exp-format"
+                  value={active.format}
+                  onChange={(e) => updateActive({ format: e.target.value as 'jpeg' | 'tiff16' })}
+                  className="w-full h-8 px-2 bg-sunken border border-line-strong rounded-sm text-xs text-pg-text"
+                >
+                  <option value="jpeg">JPEG (8-bit sRGB)</option>
+                  <option value="tiff16">TIFF (16-bit full-res)</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="exp-quality" className="text-[11px] font-medium text-pg-text-2 block">
+                  Quality
+                </label>
+                <input
+                  id="exp-quality"
+                  type="number"
+                  min={1}
+                  max={100}
+                  disabled={active.format === 'tiff16'}
+                  value={active.quality}
+                  onChange={(e) => updateActive({ quality: Number(e.target.value) })}
+                  className="w-full h-8 px-2 bg-sunken border border-line-strong rounded-sm text-xs font-mono text-pg-text disabled:opacity-50"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label htmlFor="exp-job" className="text-[11px] font-medium text-pg-text-2 block">
+                  Job name
+                </label>
+                <input
+                  id="exp-job"
+                  type="text"
+                  value={jobName}
+                  onChange={(e) => setJobName(e.target.value)}
+                  className="w-full h-8 px-2 bg-sunken border border-line-strong rounded-sm text-xs text-pg-text"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="exp-tokens" className="text-[11px] font-medium text-pg-text-2 block">
+                  Naming tokens
+                </label>
+                <input
+                  id="exp-tokens"
+                  type="text"
+                  value={active.namingPattern}
+                  onChange={(e) => updateActive({ namingPattern: e.target.value })}
+                  className="w-full h-8 px-2 bg-sunken border border-line-strong rounded-sm text-xs font-mono text-pg-text"
+                />
+              </div>
+            </div>
+
+            <div className="px-2.5 py-1.5 bg-ground border border-line rounded-sm text-[11px] font-mono text-pg-text-2">
+              Preview:{' '}
+              {formatExportFilename(
+                active.namingPattern,
+                { job: jobName, filename: sourceFilename, variant: variantLabel, seq: 1 },
+                active.format
+              )}
+            </div>
+
+            <label className="flex items-center justify-between p-2.5 bg-sunken border border-line rounded-sm cursor-pointer text-xs">
+              <span className="flex items-center gap-2 text-pg-text">
+                <input
+                  type="checkbox"
+                  checked={active.includeC2pa}
+                  onChange={(e) => updateActive({ includeC2pa: e.target.checked })}
+                  className="accent-accent"
+                />
+                <span>Content Credentials (C2PA metadata flag)</span>
+              </span>
+              <span className={`text-[11px] ${active.includeC2pa ? 'text-ok' : 'text-pg-text-3'}`}>
+                {active.includeC2pa ? 'Ready' : 'Off'}
+              </span>
+            </label>
+
+            {statusMessage && (
+              <div className="text-xs text-accent-line" role="status">
+                {statusMessage}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="px-4 py-3 bg-ground border-t border-line flex items-center justify-between">
+          <span className="text-[11px] font-mono text-pg-text-3">
+            Full-resolution Rust engine · 0 credits
+          </span>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={onClose}>
+              Close
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Download size={13} />}
+              isLoading={isExporting}
+              disabled={!sourceUrl || enabledRecipes.length === 0}
+              onClick={handleRunExport}
+            >
+              Export {enabledRecipes.length} {enabledRecipes.length === 1 ? 'recipe' : 'recipes'}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

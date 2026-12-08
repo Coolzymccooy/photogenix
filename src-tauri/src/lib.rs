@@ -1,6 +1,7 @@
 use photogenix_engine::{
-    compute_histogram, decode_image_bytes, export_jpeg, export_tiff16, render_rgba8, EditRecipe,
-    HistogramData, LocalAiBackend, LocalAiStatus, NoopLocalAiBackend,
+    compute_histogram, decode_image_bytes, export_jpeg, export_tiff16, render_rgba8,
+    render_rgba8_with_dims, EditRecipe, HistogramData, LocalAiBackend, LocalAiStatus,
+    NoopLocalAiBackend,
 };
 use serde::Serialize;
 use std::fs;
@@ -148,6 +149,19 @@ fn engine_render_preview_rgba(req: Request<'_>) -> Result<Response, String> {
     let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
     let rgba = render_rgba8(&img, &recipe);
     Ok(Response::new(rgba))
+}
+
+/// Binary IPC: receives raw image bytes + `x-photogenix-recipe` header, returns `[w:u32 LE, h:u32 LE, ...rgba8]`.
+#[tauri::command]
+fn engine_render_preview_framed(req: Request<'_>) -> Result<Response, String> {
+    let (bytes, recipe) = parse_binary_engine_request(&req)?;
+    let img = decode_image_bytes(bytes).map_err(|e| e.to_string())?;
+    let (w, h, rgba) = render_rgba8_with_dims(&img, &recipe);
+    let mut framed = Vec::with_capacity(8 + rgba.len());
+    framed.extend_from_slice(&w.to_le_bytes());
+    framed.extend_from_slice(&h.to_le_bytes());
+    framed.extend_from_slice(&rgba);
+    Ok(Response::new(framed))
 }
 
 /// Binary IPC: receives raw image bytes + `x-photogenix-recipe` header, returns 256-bin histogram.
@@ -389,6 +403,7 @@ pub fn run() {
             get_raw_tool_status,
             get_backend_status,
             engine_render_preview_rgba,
+            engine_render_preview_framed,
             engine_compute_histogram,
             engine_export_jpeg,
             engine_export_tiff16,
