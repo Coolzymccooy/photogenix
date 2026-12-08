@@ -1,8 +1,9 @@
 /**
- * Web MIDI driver (Chromium browsers, WebView2 on Windows). macOS WKWebView has no Web MIDI; the Tauri app will
- * get a native `midir` driver behind the same callbacks (spec §8).
+ * MIDI drivers behind one interface (spec §8): native `midir` in the Tauri app (src-tauri/src/midi.rs), Web MIDI in
+ * Chromium browsers. macOS WKWebView has no Web MIDI, so the desktop app always uses the native driver.
  */
 import { parseMidi, type MidiInput } from './surfaceMapping';
+import { invokeTauri, isTauriRuntime } from '../desktopBridge';
 
 export interface MidiDeviceInfo {
   readonly id: string;
@@ -23,11 +24,35 @@ type MidiAccessLike = {
 };
 
 export function isWebMidiAvailable(): boolean {
-  return typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator;
+  return isTauriRuntime() || (typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator);
+}
+
+async function connectNative(onMessage: (m: MidiInput) => void, onDevicesChanged: (d: readonly MidiDeviceInfo[]) => void): Promise<MidiConnection> {
+  const { listen } = await import('@tauri-apps/api/event');
+  const unlisten = await listen<{ device: string; data: number[] }>('midi-message', (e) => {
+    const m = parseMidi(e.payload.device, e.payload.data);
+    if (m) onMessage(m);
+  });
+  const names = await invokeTauri<string[]>('midi_connect');
+  const inputs = names.map((n) => ({ id: n, name: n }));
+  onDevicesChanged(inputs);
+  return {
+    inputs,
+    sendCc: (device, channel, cc, value) => {
+      const data = [0xb0 | ((channel - 1) & 0x0f), cc & 0x7f, Math.max(0, Math.min(127, Math.round(value)))];
+      invokeTauri('midi_send', { device, data }).catch((err) => console.warn('[midi] feedback failed', err));
+    },
+    close: unlisten,
+  };
 }
 
 export async function connectMidi(onMessage: (m: MidiInput) => void, onDevicesChanged: (d: readonly MidiDeviceInfo[]) => void): Promise<MidiConnection> {
-  if (!isWebMidiAvailable()) throw new Error('Web MIDI is not available in this runtime');
+  if (isTauriRuntime()) return connectNative(onMessage, onDevicesChanged);
+  return connectWebMidi(onMessage, onDevicesChanged);
+}
+
+async function connectWebMidi(onMessage: (m: MidiInput) => void, onDevicesChanged: (d: readonly MidiDeviceInfo[]) => void): Promise<MidiConnection> {
+  if (!('requestMIDIAccess' in navigator)) throw new Error('Web MIDI is not available in this runtime');
   const request = (navigator as unknown as { requestMIDIAccess: (o: { sysex: boolean }) => Promise<MidiAccessLike> }).requestMIDIAccess;
   const access = await request.call(navigator, { sysex: false });
 

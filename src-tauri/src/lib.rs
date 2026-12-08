@@ -1,3 +1,5 @@
+mod midi;
+
 use photogenix_engine::{
     compute_histogram, decode_image_bytes, decode_image_bytes_for_preview, downscale_linear16,
     export_jpeg, export_tiff16, render_rgba8, render_rgba8_and_histogram, render_rgba8_with_dims,
@@ -574,6 +576,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(BackendState::default())
         .manage(PreviewCacheState::default())
+        .manage(midi::MidiState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
@@ -623,7 +626,9 @@ pub fn run() {
             engine_export_tiff16,
             engine_local_ai_status,
             save_recipe_to_disk,
-            load_recipe_from_disk
+            load_recipe_from_disk,
+            midi::midi_connect,
+            midi::midi_send
         ])
         .build(tauri::generate_context!())
         .expect("error while building PhotoGenix Tauri application");
