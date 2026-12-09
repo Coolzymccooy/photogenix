@@ -18,6 +18,8 @@ export const MESH = Object.freeze({
   lipsOuter: [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146],
   lipsInner: [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95],
   leftIris: [473, 474, 475, 476, 477],
+  /** Points round the nose tip, wings and nostrils; the region is their convex hull. */
+  nose: [4, 1, 19, 94, 2, 98, 97, 326, 327, 294, 278, 344, 440, 275, 45, 220, 115, 48, 64],
   rightIris: [468, 469, 470, 471, 472],
 });
 
@@ -55,6 +57,22 @@ function underEye(mesh: readonly Point[], lid: readonly number[], aspect: number
   return [...pts, ...lower.reverse()].map((p) => [round(Math.min(1, Math.max(0, p.x))), round(Math.min(1, Math.max(0, p.y)))]);
 }
 
+/** Convex hull (monotone chain), in order round the shape. Hull maths uses pixel-proportional x (`aspect`). */
+export function convexHull(points: readonly [number, number][], aspect = 1): [number, number][] {
+  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (pts.length < 3) return pts;
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
+    (a[0] - o[0]) * aspect * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]) * aspect;
+  const half = (list: [number, number][]) =>
+    list.reduce<[number, number][]>((h, p) => {
+      while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop();
+      return [...h, p];
+    }, []);
+  const lower = half(pts);
+  const upper = half([...pts].reverse());
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
 /** A face's regions with every slider at 0. `aspect` is the image's width over its height. */
 export function faceFromMesh(mesh: readonly Point[], aspect: number): FaceRetouch {
   return {
@@ -69,16 +87,19 @@ export function faceFromMesh(mesh: readonly Point[], aspect: number): FaceRetouc
     lips_inner: pick(mesh, MESH.lipsInner),
     left_under_eye: underEye(mesh, MESH.leftLowerLid, aspect),
     right_under_eye: underEye(mesh, MESH.rightLowerLid, aspect),
+    nose: convexHull(pick(mesh, MESH.nose), aspect),
     skin_smooth: 0,
     under_eye: 0,
     eye_whites: 0,
     iris: 0,
     teeth_whiten: 0,
+    blemishes: 0,
+    blemish_spots: [],
   };
 }
 
 /** The settings a face carries, apart from its regions. */
-export type FaceSettingKey = 'skin_smooth' | 'under_eye' | 'eye_whites' | 'iris' | 'teeth_whiten';
+export type FaceSettingKey = 'skin_smooth' | 'under_eye' | 'eye_whites' | 'iris' | 'teeth_whiten' | 'blemishes';
 
 /** Faces with one setting changed: on the face at `index`, or on every face when `index` is 'all'. */
 export function withFaceSetting(

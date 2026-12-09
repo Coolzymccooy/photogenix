@@ -177,11 +177,17 @@ export function sanitizeFaces(faces: readonly Partial<FaceRetouch>[] | undefined
     lips_inner: sanitizeRegion(f.lips_inner),
     left_under_eye: sanitizeRegion(f.left_under_eye),
     right_under_eye: sanitizeRegion(f.right_under_eye),
+    nose: sanitizeRegion(f.nose),
     skin_smooth: amount(f.skin_smooth),
     under_eye: amount(f.under_eye),
     eye_whites: amount(f.eye_whites),
     iris: amount(f.iris),
     teeth_whiten: amount(f.teeth_whiten),
+    blemishes: amount(f.blemishes),
+    blemish_spots: (f.blemish_spots ?? [])
+      .filter((p) => p.length === 3 && p.every(Number.isFinite))
+      .slice(0, 60)
+      .map((p): [number, number, number] => [clamp(p[0], 0, 1), clamp(p[1], 0, 1), clamp(p[2], 0, 0.1)]),
   }));
 }
 

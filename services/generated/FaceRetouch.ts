@@ -6,10 +6,23 @@
  */
 export type FaceRetouch = { outline: Array<[number, number]>, left_eye: Array<[number, number]>, right_eye: Array<[number, number]>, left_iris: [number, number, number], right_iris: [number, number, number], left_brow: Array<[number, number]>, right_brow: Array<[number, number]>, lips_outer: Array<[number, number]>, lips_inner: Array<[number, number]>, left_under_eye: Array<[number, number]>, right_under_eye: Array<[number, number]>, 
 /**
+ * The nose tip, wings and nostrils: kept clear of blemish removal (nostrils look like dark spots).
+ */
+nose: Array<[number, number]>, 
+/**
  * Face skin: lowers blotches and uneven tone, keeps pores.
  */
 skin_smooth: number, 
 /**
  * Face skin: lifts areas under the eyes that are darker than the cheek around them.
  */
-under_eye: number, eye_whites: number, iris: number, teeth_whiten: number, };
+under_eye: number, eye_whites: number, iris: number, teeth_whiten: number, 
+/**
+ * Face skin: how readily a spot counts as a blemish (0-100). The spots it found are healed by the inpainting
+ * step before the engine runs; the engine itself does not use these two fields.
+ */
+blemishes: number, 
+/**
+ * Spots to heal: `[centre x, centre y, radius as a share of image width]`, normalised like the regions.
+ */
+blemish_spots: Array<[number, number, number]>, };

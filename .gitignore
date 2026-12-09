@@ -124,3 +124,8 @@ public/models/mediapipe/wasm/
 
 # LaMa inpainting model (208 MB): fetched and checked by scripts/fetch-lama.cjs, never committed
 public/models/lama/
+# ONNX Runtime Web files copied from node_modules by scripts/stage-ort.cjs
+public/ort/
+
+# Local-only tests on the operator's own photos (never committed): see e2e/local/README.md
+e2e/local/

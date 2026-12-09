@@ -25,6 +25,8 @@ pub const MAX_CURVE_POINTS: usize = 16;
 pub const MAX_FACES: usize = 8;
 /// Most points one face region polygon keeps.
 pub const MAX_REGION_POINTS: usize = 64;
+/// Most blemish spots one face keeps.
+pub const MAX_BLEMISH_SPOTS: usize = 60;
 
 /// One face's retouch: its regions, found by the face landmarker and normalised to the uncropped source image
 /// (x and y 0-1), and its sliders (0-100). An iris is `[centre x, centre y, radius as a share of image width]`.
@@ -57,6 +59,9 @@ pub struct FaceRetouch {
     pub left_under_eye: Vec<[f32; 2]>,
     #[serde(default)]
     pub right_under_eye: Vec<[f32; 2]>,
+    /// The nose tip, wings and nostrils: kept clear of blemish removal (nostrils look like dark spots).
+    #[serde(default)]
+    pub nose: Vec<[f32; 2]>,
     /// Face skin: lowers blotches and uneven tone, keeps pores.
     #[serde(default)]
     pub skin_smooth: f32,
@@ -69,6 +74,13 @@ pub struct FaceRetouch {
     pub iris: f32,
     #[serde(default)]
     pub teeth_whiten: f32,
+    /// Face skin: how readily a spot counts as a blemish (0-100). The spots it found are healed by the inpainting
+    /// step before the engine runs; the engine itself does not use these two fields.
+    #[serde(default)]
+    pub blemishes: f32,
+    /// Spots to heal: `[centre x, centre y, radius as a share of image width]`, normalised like the regions.
+    #[serde(default)]
+    pub blemish_spots: Vec<[f32; 3]>,
 }
 
 impl FaceRetouch {
@@ -112,11 +124,20 @@ impl FaceRetouch {
             lips_inner: region(&self.lips_inner),
             left_under_eye: region(&self.left_under_eye),
             right_under_eye: region(&self.right_under_eye),
+            nose: region(&self.nose),
             skin_smooth: amount(self.skin_smooth),
             under_eye: amount(self.under_eye),
             eye_whites: amount(self.eye_whites),
             iris: amount(self.iris),
             teeth_whiten: amount(self.teeth_whiten),
+            blemishes: amount(self.blemishes),
+            blemish_spots: self
+                .blemish_spots
+                .iter()
+                .filter(|s| s.iter().all(|v| v.is_finite()))
+                .take(MAX_BLEMISH_SPOTS)
+                .map(|s| [s[0].clamp(0.0, 1.0), s[1].clamp(0.0, 1.0), s[2].clamp(0.0, 0.1)])
+                .collect(),
         }
     }
 }

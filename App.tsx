@@ -83,6 +83,7 @@ import {
 import { rgbaToObjectUrl, urlToPreviewData, type PreviewSourceData } from './services/previewRenderer';
 import { sanitizeRecipe } from './services/webglPreview';
 import { autoAdjust, autoBaseRecipe, type AutoPart } from './services/colour/autoAdjust';
+import { healOrOriginal } from './services/retouch/heal';
 import type { EditRecipe } from './services/generated/EditRecipe';
 import type { HistogramData } from './services/generated/HistogramData';
 
@@ -499,7 +500,9 @@ const App: React.FC = () => {
           setSourceAspect(cached.width / cached.height);
         }
 
-        const rendered = await renderPreviewAndHistogramUnified(cached.bytes, currentRecipe);
+        const source = await healOrOriginal(cached.bytes, currentRecipe);
+        if (renderSeqRef.current !== seq) return;
+        const rendered = await renderPreviewAndHistogramUnified(source, currentRecipe);
         if (renderSeqRef.current !== seq) return;
 
         const nextUrl = await rgbaToObjectUrl(

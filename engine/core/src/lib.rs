@@ -14,7 +14,7 @@ pub use image_buf::{
 pub use local_ai::{LocalAiBackend, LocalAiCapability, LocalAiStatus, NoopLocalAiBackend};
 pub use colour_tools::ColourTools;
 pub use recipe::{
-    EditRecipe, ExportFormat, FaceRetouch, HistogramData, ImageInfo, HSL_BANDS, MAX_CURVE_POINTS, MAX_FACES,
+    EditRecipe, ExportFormat, FaceRetouch, HistogramData, ImageInfo, HSL_BANDS, MAX_CURVE_POINTS, MAX_BLEMISH_SPOTS, MAX_FACES,
     MAX_REGION_POINTS, RECIPE_SCHEMA_VERSION,
 };
 

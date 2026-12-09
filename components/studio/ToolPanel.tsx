@@ -170,7 +170,7 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
       case 'faces':
         return <FacesBody recipe={recipe} photoUrl={props.photoUrl} target={target} onTarget={setFaceTarget} onChange={onChangeRecipe} />;
       case 'face-sliders':
-        return <FaceSlidersBody toolId={t.id} label={t.label} recipe={recipe} target={target} onChange={onChangeRecipe} />;
+        return <FaceSlidersBody toolId={t.id} label={t.label} recipe={recipe} target={target} photoUrl={props.photoUrl} onChange={onChangeRecipe} />;
       case 'histogram':
         return <HistogramBody histogram={props.histogram} captureInfo={props.captureInfo} />;
       case 'presets':

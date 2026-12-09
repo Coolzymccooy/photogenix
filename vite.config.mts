@@ -27,6 +27,8 @@ export default defineConfig(() => {
       emptyOutDir: true,
     },
     plugins: [react()],
+    // ONNX Runtime Web ships its own bundle; esbuild's pre-bundling breaks it ("ke.ic is not a function").
+    optimizeDeps: { exclude: ["onnxruntime-web"] },
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "."),

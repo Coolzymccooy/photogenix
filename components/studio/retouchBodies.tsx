@@ -4,6 +4,8 @@ import type { EditRecipe } from '../../services/generated/EditRecipe';
 import type { ScaleDef } from '../../services/controls/paramRegistry';
 import { faceBox, withFaceSetting, type FaceSettingKey } from '../../services/retouch/faceRegions';
 import { findFaces } from '../../services/retouch/findFaces';
+import { detectBlemishes } from '../../services/retouch/detectBlemishes';
+import { onHealStatus, setHealStatus, type HealStatus } from '../../services/retouch/healStatus';
 import { SliderRow } from './controls';
 
 type Change = (next: EditRecipe, commit: boolean) => void;
@@ -16,6 +18,7 @@ const amount = (id: string, label: string): ScaleDef =>
 /** The sliders of each per-face tool. */
 export const FACE_SLIDERS: Readonly<Record<string, readonly { key: FaceSettingKey; def: ScaleDef }[]>> = Object.freeze({
   'retouch.face-skin': [
+    { key: 'blemishes', def: amount('retouch.face_skin.blemishes', 'Blemishes') },
     { key: 'skin_smooth', def: amount('retouch.face_skin.smooth', 'Smooth') },
     { key: 'under_eye', def: amount('retouch.face_skin.under_eye', 'Under-eye') },
   ],
@@ -125,12 +128,39 @@ interface FaceSlidersProps {
   label: string;
   recipe: EditRecipe;
   target: FaceTarget;
+  photoUrl: string | null;
   onChange: Change;
 }
 
-export const FaceSlidersBody: React.FC<FaceSlidersProps> = ({ toolId, label, recipe, target, onChange }) => {
+function useHealStatus(): HealStatus {
+  const [status, setStatus] = useState<HealStatus>({ kind: 'idle' });
+  useEffect(() => onHealStatus(setStatus), []);
+  return status;
+}
+
+export const FaceSlidersBody: React.FC<FaceSlidersProps> = ({ toolId, label, recipe, target, photoUrl, onChange }) => {
   const faces = recipe.faces;
   const shown = faces[target === 'all' ? 0 : target];
+  const heal = useHealStatus();
+  const showsBlemishes = (FACE_SLIDERS[toolId] ?? []).some((s) => s.key === 'blemishes');
+  const spots = shown && shown.blemishes > 0 ? shown.blemish_spots.length : null;
+
+  /** Setting Blemishes finds the spots again for the edited faces, then commits once (one undo step). */
+  const commitBlemishes = async (value: number) => {
+    const next = withFaceSetting(faces, target, 'blemishes', value);
+    if (!photoUrl) return;
+    const indices = target === 'all' ? next.map((_, i) => i) : [target];
+    setHealStatus({ kind: 'busy', text: 'Finding spots…' });
+    try {
+      const found = await detectBlemishes(photoUrl, next, indices);
+      setHealStatus({ kind: 'idle' });
+      onChange({ ...recipe, faces: found }, true);
+    } catch (err) {
+      console.error('[photogenix-retouch] finding blemishes failed', err);
+      setHealStatus({ kind: 'error', text: 'Could not find spots' });
+    }
+  };
+
   return (
     <>
       {(FACE_SLIDERS[toolId] ?? []).map(({ key, def }) => (
@@ -139,11 +169,18 @@ export const FaceSlidersBody: React.FC<FaceSlidersProps> = ({ toolId, label, rec
           def={def}
           context={label}
           value={shown?.[key] ?? 0}
-          disabled={!shown}
+          disabled={!shown || (key === 'blemishes' && heal.kind === 'busy')}
           onInput={(v) => onChange({ ...recipe, faces: withFaceSetting(faces, target, key, v) }, false)}
-          onCommit={(v) => onChange({ ...recipe, faces: withFaceSetting(faces, target, key, v) }, true)}
+          onCommit={(v) =>
+            key === 'blemishes' ? void commitBlemishes(v) : onChange({ ...recipe, faces: withFaceSetting(faces, target, key, v) }, true)
+          }
         />
       ))}
+      {showsBlemishes && (heal.kind !== 'idle' || spots !== null) && (
+        <p className={`pg-caption ${heal.kind === 'error' ? 'text-danger-text' : 'text-pg-text-3'}`} role="status" aria-live="polite">
+          {heal.kind === 'idle' ? `${spots} ${spots === 1 ? 'spot' : 'spots'}` : heal.text}
+        </p>
+      )}
     </>
   );
 };

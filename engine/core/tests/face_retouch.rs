@@ -234,6 +234,19 @@ fn sanitising_limits_faces_points_and_sliders() {
 }
 
 #[test]
+fn blemish_spots_are_kept_for_healing_but_do_not_change_the_render() {
+    let img = image(120, skin(120));
+    let mut f = FaceRetouch { blemishes: 250.0, ..face() };
+    f.blemish_spots = (0..100).map(|i| [i as f32 / 100.0, 0.5, 0.01]).collect();
+    f.blemish_spots.push([f32::NAN, 0.1, 0.1]);
+    let r = recipe(vec![f]);
+    let s = r.sanitized();
+    assert_eq!(s.faces[0].blemishes, 100.0);
+    assert_eq!(s.faces[0].blemish_spots.len(), photogenix_engine::MAX_BLEMISH_SPOTS);
+    assert_eq!(render_linear16(&img, &r).pixels, img.pixels, "healing happens before the engine");
+}
+
+#[test]
 fn older_recipes_have_no_faces() {
     let v3: EditRecipe = serde_json::from_str(r#"{"schema_version":3}"#).unwrap();
     assert!(v3.faces.is_empty());

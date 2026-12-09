@@ -336,11 +336,20 @@ export async function exportImageUnified(
   quality = 92,
   fileExtension?: string
 ): Promise<Uint8Array> {
+  // Blemish spots are healed first, at full size (LaMa runs in the page; the engine never sees the spots).
+  const healSpots = recipe.faces?.some((f) => f.blemishes > 0 && f.blemish_spots.length > 0);
+  let bytes = imageBytes;
+  let ext = fileExtension;
+  if (healSpots && typeof window !== 'undefined') {
+    const { healBytes } = await import('./retouch/heal');
+    bytes = await healBytes(imageBytes, recipe);
+    ext = 'png';
+  }
   if (typeof window !== 'undefined' && isTauriRuntime()) {
-    return exportDesktopBinary(imageBytes, recipe, format, quality, fileExtension);
+    return exportDesktopBinary(bytes, recipe, format, quality, ext);
   }
   const wasm = await getWebWasmEngine();
   return format === 'tiff16'
-    ? wasm.exportTiff16(imageBytes, recipe)
-    : wasm.exportJpeg(imageBytes, recipe, quality);
+    ? wasm.exportTiff16(bytes, recipe)
+    : wasm.exportJpeg(bytes, recipe, quality);
 }
