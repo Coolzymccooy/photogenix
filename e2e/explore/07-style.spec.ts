@@ -49,3 +49,18 @@ test('style: presets, copy/apply to multiple', async ({ page }, info) => {
   // Thumbnails reflect edits?
   console.log('OBS thumb srcs', await page.locator('.pg-cell-thumb img').evaluateAll((e) => e.map((x) => (x as HTMLImageElement).src.slice(0, 40))));
 });
+
+test('Base characteristics can switch between Auto and Linear', async ({ page }) => {
+  await openApp(page);
+  await importPhotos(page);
+  await gotoTab(page, 'Style');
+  await ensureOpen(page, 'style.base');
+  const group = page.getByRole('group', { name: 'Base curve' });
+  const auto = group.getByRole('button', { name: 'Auto' });
+  const linear = group.getByRole('button', { name: 'Linear' });
+  await expect(auto).toHaveAttribute('aria-pressed', 'true');
+  await linear.click();
+  await expect(linear).toHaveAttribute('aria-pressed', 'true');
+  await auto.click();
+  await expect(auto).toHaveAttribute('aria-pressed', 'true');
+});
