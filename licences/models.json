@@ -1,0 +1,26 @@
+{
+  "$comment": "Every AI model file PhotoGenix ships or downloads. The licence gate fails when a file under public/models has no entry here, when an entry's licence is not allowed by policy.json, or when a model the staging script verifies is missing. Research-only and non-commercial models (for example CodeFormer, InsightFace's recognition models) must never be added.",
+  "models": [
+    {
+      "path": "public/models/mediapipe/blaze_face_short_range.tflite",
+      "use": "Face detection for culling and face tiles",
+      "licence": "Apache-2.0",
+      "source": "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+      "reviewed": "2026-12-08"
+    },
+    {
+      "path": "public/models/mediapipe/face_landmarker.task",
+      "use": "Face landmarks and blink scores for the closed-eye flag",
+      "licence": "Apache-2.0",
+      "source": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      "reviewed": "2026-12-08"
+    },
+    {
+      "path": "public/models/mediapipe/wasm",
+      "use": "MediaPipe vision runtime, copied from @mediapipe/tasks-vision at build time",
+      "licence": "Apache-2.0",
+      "source": "npm:@mediapipe/tasks-vision",
+      "reviewed": "2026-12-08"
+    }
+  ]
+}

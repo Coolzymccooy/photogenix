@@ -22,7 +22,8 @@
     "start:desktop": "tauri dev",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:gates": "playwright test -c e2e/gates/playwright.config.ts"
+    "test:gates": "playwright test -c e2e/gates/playwright.config.ts",
+    "licences": "node scripts/licence-gate.cjs"
   },
   "dependencies": {
     "@capacitor/cli": "^8.2.0",
