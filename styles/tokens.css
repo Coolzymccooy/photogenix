@@ -1,26 +1,28 @@
 /* PhotoGenix Design Tokens — docs/PRODUCT_DESIGN_SYSTEM.md
  * Strictly achromatic neutral ramp (R=G=B) so studio chrome never tints photos.
+ * "Calm" values (2026-12-09): a narrow mid-dark range like Capture One's, so the photo is the brightest thing on
+ * screen and soft grey text sits on grey without glare. Contrast table: docs/PRODUCT_DESIGN_SYSTEM.md section 4.4.
  */
 :root {
   --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --pg-ground: #141414;
-  --pg-viewer: #181818;
-  --pg-pane: #1E1E1E;
-  --pg-sunken: #282828;
-  --pg-elevated: #333333;
-  --pg-hairline: #383838;
-  --pg-hairline-strong: #757575;
+  --pg-ground: #262626;
+  --pg-viewer: #2B2B2B;
+  --pg-pane: #2D2D2D;
+  --pg-sunken: #252525;
+  --pg-elevated: #353535;
+  --pg-hairline: #3B3B3B;
+  --pg-hairline-strong: #808080;
 
-  --pg-text: #F2F2F2;
-  --pg-text-2: #C8C8C8;
+  --pg-text: #D2D2D2;
+  --pg-text-2: #B9B9B9;
   --pg-text-3: #9E9E9E;
 
   --pg-accent: #146E78;
   --pg-accent-hover: #1A818C;
   --pg-accent-line: #4EB8C4;
-  --pg-accent-tint: #162E32;
+  --pg-accent-tint: #1D3B40;
 
   --pg-ok: #5CC97B;
   --pg-warn: #E5B23A;

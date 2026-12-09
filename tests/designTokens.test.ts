@@ -5,11 +5,14 @@ import path from 'path';
 const root = process.cwd();
 
 describe('Design tokens and Release 0 UI hygiene', () => {
-  it('defines Darkroom Neutral + Studio Teal tokens in styles/tokens.css', () => {
+  it('defines the calm Darkroom Neutral + Studio Teal tokens in styles/tokens.css', () => {
     const tokens = fs.readFileSync(path.join(root, 'styles/tokens.css'), 'utf8');
-    expect(tokens).toContain('--pg-ground: #141414');
-    expect(tokens).toContain('--pg-viewer: #181818');
-    expect(tokens).toContain('--pg-pane: #1E1E1E');
+    // Calm palette (2026-12-09): mid-dark greys and soft grey text, like Capture One.
+    expect(tokens).toContain('--pg-ground: #262626');
+    expect(tokens).toContain('--pg-viewer: #2B2B2B');
+    expect(tokens).toContain('--pg-pane: #2D2D2D');
+    expect(tokens).toContain('--pg-text: #D2D2D2');
+    expect(tokens).toContain('--pg-hairline-strong: #808080');
     expect(tokens).toContain('--pg-accent: #146E78');
     expect(tokens).toContain('--pg-accent-line: #4EB8C4');
     expect(tokens).not.toContain('#6366f1');

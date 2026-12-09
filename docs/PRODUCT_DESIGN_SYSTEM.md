@@ -29,7 +29,7 @@ Not references: neon AI generators, purple/indigo dashboards, frosted-glass HUDs
 |---|---|---|---|
 | `--text-xs` | `11px / 14px` | 400 / 500 | Floor. Dense panel metadata, EXIF, badge text, slider ticks. Nothing smaller anywhere. |
 | `--text-sm` | `12px / 16px` | 400 / 500 | Default studio control text: slider labels, tool rows, buttons, inputs, filmstrip names. |
-| `--text-base` | `13px / 18px` | 400 / 600 | Module tabs, panel headers, prompt input, dialog body. |
+| `--text-base` | `13px / 18px` | 400 / 500 | Module tabs, panel headers (500), prompt input, dialog body. |
 | `--text-lg` | `16px / 22px` | 600 | Dialog titles, empty states, client gallery body & mobile controls. |
 | `--text-xl` | `20px / 26px` | 600 | Client gallery collection titles only. |
 
@@ -37,22 +37,27 @@ Not references: neon AI generators, purple/indigo dashboards, frosted-glass HUDs
 
 ### 4.1 Darkroom Neutral (workstation)
 
+Calm values since 2026-12-09, after a side-by-side with Capture One 16 on the same photo: Capture One keeps panels and
+viewer in a narrow mid-dark range (about `#2D2D2D`) with soft grey text (about `#C8C8C8`) in regular weight, so the
+photo is the brightest thing on screen. The first palette (`#141414` to `#1E1E1E` with `#F2F2F2` text, about 15:1) read
+as harsh beside it. Tool names are regular weight (400) and panel titles medium (500).
+
 | Token | Hex | Role |
 |---|---|---|
-| `--pg-ground` | `#141414` | Top module bar, bottom status bar, outer chrome |
-| `--pg-viewer` | `#181818` | Image stage surround (optional proofing toggles: `#4D4D4D` dark grey, `#808080` 50% middle grey) |
-| `--pg-pane` | `#1E1E1E` | Docked left/right panels, modal surfaces, filmstrip tray |
-| `--pg-sunken` | `#282828` | Inputs, slider wells, histogram well, inactive segmented tracks, thumbnail frames |
-| `--pg-elevated` | `#333333` | Popovers, menus, info tooltips, hover fills |
-| `--pg-hairline` | `#383838` | 1 px panel dividers and structural seams (decorative) |
-| `--pg-hairline-strong` | `#757575` | Essential control boundaries (checkboxes, input borders, inactive toggles) |
-| `--pg-text` | `#F2F2F2` | Primary text, active tab, slider numeric values, filenames |
-| `--pg-text-2` | `#C8C8C8` | Control labels, section headings, inactive tabs |
+| `--pg-ground` | `#262626` | Top module bar, bottom status bar, outer chrome |
+| `--pg-viewer` | `#2B2B2B` | Image stage surround (optional proofing toggles: `#4D4D4D` dark grey, `#808080` 50% middle grey) |
+| `--pg-pane` | `#2D2D2D` | Docked left/right panels, modal surfaces, filmstrip tray |
+| `--pg-sunken` | `#252525` | Inputs, slider wells, histogram well, inactive segmented tracks, thumbnail frames (recessed: a step darker than the pane) |
+| `--pg-elevated` | `#353535` | Popovers, menus, info tooltips, hover fills |
+| `--pg-hairline` | `#3B3B3B` | 1 px panel dividers and structural seams (decorative) |
+| `--pg-hairline-strong` | `#808080` | Essential control boundaries (checkboxes, input borders, inactive toggles) |
+| `--pg-text` | `#D2D2D2` | Primary text, active tab, slider numeric values, filenames |
+| `--pg-text-2` | `#B9B9B9` | Control labels, section headings, inactive tabs |
 | `--pg-text-3` | `#9E9E9E` | EXIF metadata, secondary counts, hints (still AA on all surfaces) |
 | `--pg-accent` | `#146E78` | Primary filled action (Export, Apply, Run), active toggle track |
 | `--pg-accent-hover` | `#1A818C` | Hover on `--pg-accent` |
 | `--pg-accent-line` | `#4EB8C4` | Selection outline, `:focus-visible` ring, active slider fill, active module underline |
-| `--pg-accent-tint` | `#162E32` | Selected row/layer fill (low saturation to avoid colour cast) |
+| `--pg-accent-tint` | `#1D3B40` | Selected row/layer fill (low saturation to avoid colour cast) |
 | `--pg-ok` | `#5CC97B` | Likeness verified, sharp focus, best pick, synced |
 | `--pg-warn` | `#E5B23A` | Soft focus, highlight/shadow warning, review needed, low credits |
 | `--pg-danger` | `#B83232` | Destructive confirm button fill |
@@ -84,23 +89,23 @@ Not references: neon AI generators, purple/indigo dashboards, frosted-glass HUDs
 
 ### 4.4 Measured WCAG 2.2 AA contrast ratios
 
-Computed via WCAG 2.2 relative luminance on 2026-12-07. Targets: ≥ 4.5:1 normal text, ≥ 3.0:1 UI boundaries and icons.
+Computed via WCAG 2.2 relative luminance on 2026-12-09 (calm palette). Targets: ≥ 4.5:1 normal text, ≥ 3.0:1 UI boundaries and icons.
 
-| Foreground | on `ground` `#141414` | on `viewer` `#181818` | on `pane` `#1E1E1E` | on `sunken` `#282828` | on `elevated` `#333333` |
+| Foreground | on `ground` `#262626` | on `viewer` `#2B2B2B` | on `pane` `#2D2D2D` | on `sunken` `#252525` | on `elevated` `#353535` |
 |---|---:|---:|---:|---:|---:|
-| `text` `#F2F2F2` | 16.46:1 | 15.86:1 | 14.89:1 | 13.17:1 | 11.29:1 |
-| `text-2` `#C8C8C8` | 11.01:1 | 10.61:1 | 9.96:1 | 8.81:1 | 7.55:1 |
-| `text-3` `#9E9E9E` | 6.88:1 | 6.63:1 | 6.22:1 | 5.50:1 | 4.72:1 |
-| `accent-line` `#4EB8C4` | 7.88:1 | 7.59:1 | 7.13:1 | 6.30:1 | 5.40:1 |
-| `ok` `#5CC97B` | 8.86:1 | 8.54:1 | 8.01:1 | 7.09:1 | 6.07:1 |
-| `warn` `#E5B23A` | 9.44:1 | 9.10:1 | 8.54:1 | 7.55:1 | 6.47:1 |
-| `danger-text` `#F27979` | 6.83:1 | 6.58:1 | 6.18:1 | 5.47:1 | 4.68:1 |
-| `hairline-strong` `#757575` (3:1 boundary) | 4.00:1 | 3.85:1 | 3.62:1 | 3.20:1 | — |
+| `text` `#D2D2D2` | 10.01:1 | 9.36:1 | 9.11:1 | 10.14:1 | 8.11:1 |
+| `text-2` `#B9B9B9` | 7.71:1 | 7.22:1 | 7.02:1 | 7.81:1 | 6.25:1 |
+| `text-3` `#9E9E9E` | 5.65:1 | 5.28:1 | 5.14:1 | 5.72:1 | 4.58:1 |
+| `accent-line` `#4EB8C4` | 6.47:1 | 6.05:1 | 5.89:1 | 6.55:1 | 5.24:1 |
+| `ok` `#5CC97B` | 7.28:1 | 6.81:1 | 6.62:1 | 7.37:1 | 5.90:1 |
+| `warn` `#E5B23A` | 7.75:1 | 7.26:1 | 7.06:1 | 7.85:1 | 6.29:1 |
+| `danger-text` `#F27979` | 5.61:1 | 5.25:1 | 5.11:1 | 5.68:1 | 4.55:1 |
+| `hairline-strong` `#808080` (3:1 boundary) | 3.83:1 | 3.59:1 | 3.49:1 | 3.88:1 | 3.11:1 |
 
 Button and light-surface pairs:
 - `#FFFFFF` on `--pg-accent` (`#146E78`): **5.95:1**; on `--pg-accent-hover` (`#1A818C`): **4.60:1**
 - `#FFFFFF` on `--pg-danger` (`#B83232`): **5.93:1**
-- `--pg-text` (`#F2F2F2`) on `--pg-accent-tint` (`#162E32`): **12.75:1**; `--pg-accent-line` on `--pg-accent-tint`: **6.10:1**
+- `--pg-text` (`#D2D2D2`) on `--pg-accent-tint` (`#1D3B40`): **7.93:1**; `--pg-accent-line` on `--pg-accent-tint`: **5.12:1**
 - Gallery Paper: `#141414` on `#FAFAFA`: **17.65:1**; `#525252` on `#FAFAFA`: **7.49:1**; `#666666` on `#FFFFFF`: **5.74:1**; `#146E78` on `#FFFFFF`: **5.95:1**; `#8A8A8A` border on `#FFFFFF`: **3.45:1**.
 
 ## 5. Spacing, radii, elevation, and hit targets
