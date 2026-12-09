@@ -86,6 +86,7 @@ const TEST_RECIPE: EditRecipe = {
       iris: 50,
       teeth_whiten: 60,
       blemishes: 0,
+      skin_tone_even: 55,
       blemish_spots: [],
     },
   ],

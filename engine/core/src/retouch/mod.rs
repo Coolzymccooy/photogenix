@@ -104,16 +104,21 @@ fn retouch_face(img: &mut LinearImage16, face: &FaceRetouch) {
     let mut touched = vec![false; n];
 
     // --- Face skin: smooth the blotch band, keep fine detail; skip eyes, brows and lips ---
-    if face.skin_smooth > 0.0 || face.under_eye > 0.0 {
+    if face.skin_smooth > 0.0 || face.under_eye > 0.0 || face.skin_tone_even > 0.0 {
         let mut protect: Vec<Shape> = eyes.iter().map(|e| Shape::Polygon(e)).collect();
         protect.extend(brows.iter().map(|b| Shape::Polygon(b)));
         protect.push(Shape::Polygon(&lips_outer));
         let keep_out = Mask::new(r.w, r.h, &protect, Edge::Outer(fw * PROTECT_MARGIN));
 
+        let skin = Mask::new(r.w, r.h, &[Shape::Polygon(&outline)], Edge::Inner(fw * SKIN_FEATHER));
+        let skin_weight = |x, y| skin.at(x, y) * (1.0 - keep_out.at(x, y));
+        if face.skin_tone_even > 0.0 {
+            even_skin_tone(&mut planes, &mut touched, &r, skin_weight, face.skin_tone_even / 100.0);
+        }
+
         if face.skin_smooth > 0.0 {
-            let skin = Mask::new(r.w, r.h, &[Shape::Polygon(&outline)], Edge::Inner(fw * SKIN_FEATHER));
             let s = face.skin_smooth / 100.0 * SMOOTH_STRENGTH;
-            let weight: Vec<f32> = (0..n).map(|i| skin.at(i % r.w, i / r.w) * (1.0 - keep_out.at(i % r.w, i / r.w)) * s).collect();
+            let weight: Vec<f32> = (0..n).map(|i| skin_weight(i % r.w, i / r.w) * s).collect();
             for plane in planes.iter_mut() {
                 let fine = blur::blur(plane, r.w, r.h, fw * FINE_DETAIL);
                 let base = blur::blur(plane, r.w, r.h, fw * BLOTCH);
@@ -223,6 +228,65 @@ fn retouch_face(img: &mut LinearImage16, face: &FaceRetouch) {
             for (c, plane) in planes.iter().enumerate() {
                 img.pixels[o + c] = (srgb_to_linear(plane[i].clamp(0.0, 1.0)) * 65535.0).round() as u16;
             }
+        }
+    }
+}
+
+/// Estimate the face's median chromaticity from well-inside skin pixels. Normalising
+/// by total linear RGB separates colour from brightness, including on deep skin.
+fn even_skin_tone(
+    planes: &mut [Vec<f32>; 3],
+    touched: &mut [bool],
+    r: &Region,
+    skin_weight: impl Fn(usize, usize) -> f32,
+    strength: f32,
+) {
+    let stride = (r.face_w / 64.0).max(1.0) as usize;
+    let mut red = Vec::new();
+    let mut blue = Vec::new();
+    for y in (0..r.h).step_by(stride) {
+        for x in (0..r.w).step_by(stride) {
+            if skin_weight(x, y) < 0.8 {
+                continue;
+            }
+            let i = y * r.w + x;
+            let rgb = [0, 1, 2].map(|channel| srgb_to_linear(planes[channel][i]));
+            let total = rgb.iter().sum::<f32>();
+            if total > 0.0 {
+                red.push(rgb[0] / total);
+                blue.push(rgb[2] / total);
+            }
+        }
+    }
+    if red.is_empty() {
+        return;
+    }
+    let mid = red.len() / 2;
+    let red = *red.select_nth_unstable_by(mid, f32::total_cmp).1;
+    let blue = *blue.select_nth_unstable_by(mid, f32::total_cmp).1;
+    let reference = [red, (1.0 - red - blue).max(0.0), blue];
+    let luminance = |rgb: [f32; 3]| LUMA[0] * rgb[0] + LUMA[1] * rgb[1] + LUMA[2] * rgb[2];
+    let reference = reference.map(|channel| channel / luminance(reference));
+
+    for (i, changed) in touched.iter_mut().enumerate() {
+        let mut weight = strength * skin_weight(i % r.w, i / r.w);
+        if weight <= 0.0 {
+            continue;
+        }
+        let rgb = [0, 1, 2].map(|channel| srgb_to_linear(planes[channel][i]));
+        let light = luminance(rgb);
+        let delta = [0, 1, 2].map(|channel| light * reference[channel] - rgb[channel]);
+        // Reduce the whole chroma move if a channel would clip, preserving luminance.
+        for channel in 0..3 {
+            if delta[channel] > 0.0 {
+                weight = weight.min((1.0 - rgb[channel]) / delta[channel]);
+            }
+        }
+        if weight > 0.0 {
+            for channel in 0..3 {
+                planes[channel][i] = linear_to_srgb(rgb[channel] + weight * delta[channel]);
+            }
+            *changed = true;
         }
     }
 }

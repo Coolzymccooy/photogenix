@@ -94,12 +94,13 @@ export function faceFromMesh(mesh: readonly Point[], aspect: number): FaceRetouc
     iris: 0,
     teeth_whiten: 0,
     blemishes: 0,
+    skin_tone_even: 0,
     blemish_spots: [],
   };
 }
 
 /** The settings a face carries, apart from its regions. */
-export type FaceSettingKey = 'skin_smooth' | 'under_eye' | 'eye_whites' | 'iris' | 'teeth_whiten' | 'blemishes';
+export type FaceSettingKey = 'skin_tone_even' | 'skin_smooth' | 'under_eye' | 'eye_whites' | 'iris' | 'teeth_whiten' | 'blemishes';
 
 /** Faces with one setting changed: on the face at `index`, or on every face when `index` is 'all'. */
 export function withFaceSetting(

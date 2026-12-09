@@ -184,6 +184,7 @@ export function sanitizeFaces(faces: readonly Partial<FaceRetouch>[] | undefined
     iris: amount(f.iris),
     teeth_whiten: amount(f.teeth_whiten),
     blemishes: amount(f.blemishes),
+    skin_tone_even: amount(f.skin_tone_even),
     blemish_spots: (f.blemish_spots ?? [])
       .filter((p) => p.length === 3 && p.every(Number.isFinite))
       .slice(0, 60)

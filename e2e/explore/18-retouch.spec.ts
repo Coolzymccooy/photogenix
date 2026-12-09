@@ -121,3 +121,13 @@ test('an edit made while faces are being found is kept, with its own undo step (
   const exposureLeft = (await exposure.inputValue()) === '+1.25';
   expect(Number(facesLeft > 0) + Number(exposureLeft)).toBe(1);
 });
+
+test('Skin tone Even can be set for a detected face and undone', async ({ page }) => {
+  await openRetouch(page, 'portrait-bride.jpg');
+  await expect(tool(page, 'retouch.faces').getByRole('button', { name: 'Face 1' })).toBeVisible({ timeout: 30_000 });
+  await ensureOpen(page, 'retouch.skin-tone');
+  const id = 'retouch.skin_tone.even';
+  await typeValue(page, id, '70');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(range(page, id)).toHaveValue('0');
+});

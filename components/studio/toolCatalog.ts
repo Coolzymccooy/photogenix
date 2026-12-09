@@ -189,7 +189,7 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   { id: 'retouch.eyes', tab: 'retouch', label: 'Eyes', kind: 'face-sliders' },
   { id: 'retouch.teeth', tab: 'retouch', label: 'Teeth', kind: 'face-sliders' },
   planned('retouch', 'body-skin', 'Body skin', 5),
-  planned('retouch', 'skin-tone', 'Skin tone', 5),
+  { id: 'retouch.skin-tone', tab: 'retouch', label: 'Skin tone', kind: 'face-sliders' },
   planned('retouch', 'liquify', 'Liquify and shape', 7),
 
   // Refine

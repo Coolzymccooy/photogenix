@@ -23,6 +23,7 @@ export const FACE_SLIDERS: Readonly<Record<string, readonly { key: FaceSettingKe
     { key: 'skin_smooth', def: amount('retouch.face_skin.smooth', 'Smooth') },
     { key: 'under_eye', def: amount('retouch.face_skin.under_eye', 'Under-eye') },
   ],
+  'retouch.skin-tone': [{ key: 'skin_tone_even', def: amount('retouch.skin_tone.even', 'Even') }],
   'retouch.eyes': [
     { key: 'eye_whites', def: amount('retouch.eyes.whites', 'Whites') },
     { key: 'iris', def: amount('retouch.eyes.iris', 'Iris') },
