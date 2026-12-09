@@ -157,6 +157,26 @@ fn iris_gains_local_contrast() {
 }
 
 #[test]
+fn iris_clarity_stays_inside_the_eye_opening_on_a_squint() {
+    // A squint: the eye opening is a thin slit (y 0.405-0.415) but the iris circle reaches 0.025 above and below.
+    let squint = FaceRetouch {
+        iris: 100.0,
+        right_eye: rect(0.3, 0.405, 0.44, 0.415),
+        ..face()
+    };
+    let img = image(400, |x, y| {
+        let ring = if ((x * 400.0) as u32 / 2).is_multiple_of(2) { 0.04 } else { -0.04 };
+        [0.3 + ring, 0.25 + ring, 0.22 + ring]
+    });
+    let out = render_linear16(&img, &recipe(vec![squint]));
+    // Eyelid skin over the iris, outside the opening, is untouched.
+    assert_eq!(px(&out, 0.37, 0.393), px(&img, 0.37, 0.393));
+    assert_eq!(px(&out, 0.37, 0.428), px(&img, 0.37, 0.428));
+    // Inside the opening the iris still gains contrast.
+    assert_ne!(px(&out, 0.37, 0.41), px(&img, 0.37, 0.41));
+}
+
+#[test]
 fn teeth_whiten_but_red_tongue_and_lips_stay() {
     let tongue = (0.42, 0.745, 0.58, 0.76);
     let img = image(200, |x, y| {

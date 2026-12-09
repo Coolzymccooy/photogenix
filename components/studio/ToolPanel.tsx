@@ -80,6 +80,8 @@ export interface ToolPanelProps {
   onAutoAdjust: (parts: readonly AutoPart[]) => Promise<void>;
   /** The unedited photo the engine works from (face regions are found on it). */
   photoUrl: string | null;
+  /** Applies an async result to a photo's latest faces (see App `updateFacesOf`). */
+  onUpdateFaces: (itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) => void;
 }
 
 /** Tools whose settings are not slider params: what their reset button puts back. */
@@ -168,9 +170,29 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
       case 'auto':
         return <AutoBody disabled={!props.currentItem} onAuto={props.onAutoAdjust} />;
       case 'faces':
-        return <FacesBody recipe={recipe} photoUrl={props.photoUrl} target={target} onTarget={setFaceTarget} onChange={onChangeRecipe} />;
+        return (
+          <FacesBody
+            recipe={recipe}
+            itemId={props.currentItem?.id ?? null}
+            photoUrl={props.photoUrl}
+            target={target}
+            onTarget={setFaceTarget}
+            onUpdateFaces={props.onUpdateFaces}
+          />
+        );
       case 'face-sliders':
-        return <FaceSlidersBody toolId={t.id} label={t.label} recipe={recipe} target={target} photoUrl={props.photoUrl} onChange={onChangeRecipe} />;
+        return (
+          <FaceSlidersBody
+            toolId={t.id}
+            label={t.label}
+            recipe={recipe}
+            itemId={props.currentItem?.id ?? null}
+            target={target}
+            photoUrl={props.photoUrl}
+            onChange={onChangeRecipe}
+            onUpdateFaces={props.onUpdateFaces}
+          />
+        );
       case 'histogram':
         return <HistogramBody histogram={props.histogram} captureInfo={props.captureInfo} />;
       case 'presets':

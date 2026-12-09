@@ -356,6 +356,29 @@ const App: React.FC = () => {
     [currentItem, currentHistory, clearDraftForItem]
   );
 
+  // Latest histories and items, for results that arrive after an await (face finding, blemish spots).
+  const historiesRef = useRef(recipeHistories);
+  historiesRef.current = recipeHistories;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  /**
+   * Applies a change to one photo's faces on its latest recipe, as its own undo step. Async tools call this when
+   * they finish, so edits made meanwhile (on any tab, or on another photo) are kept.
+   */
+  const updateFacesOf = useCallback((itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) => {
+    const item = itemsRef.current.find((i) => i.id === itemId);
+    if (!item) return;
+    const base = historiesRef.current[itemId] || createRecipeHistory(item.recipe || createDefaultRecipe());
+    const faces = update(base.present.faces);
+    if (!faces) return;
+    const updated = pushRecipe(base, sanitizeRecipe({ ...base.present, faces }));
+    historiesRef.current = { ...historiesRef.current, [itemId]: updated };
+    setRecipeHistories((prev) => ({ ...prev, [itemId]: updated }));
+    setItems((prev) => prev.map((p) => (p.id === itemId ? { ...p, recipe: updated.present } : p)));
+    void persistRecipe(itemId, updated.present).catch(() => {});
+  }, []);
+
   const handleRecipeUndo = useCallback(() => {
     if (!currentItem || currentHistory.past.length === 0) return;
     const itemId = currentItem.id;
@@ -1501,6 +1524,7 @@ const App: React.FC = () => {
             generateTools={generateTools}
             onAutoAdjust={handleAutoAdjust}
             photoUrl={activeBaseUrlForDevelop}
+            onUpdateFaces={updateFacesOf}
           />
         )}
         <main className="pg-main flex flex-col flex-1 relative" aria-label="Photo">

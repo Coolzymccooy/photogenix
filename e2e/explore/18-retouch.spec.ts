@@ -97,3 +97,27 @@ test('retouch sliders wait for a face, and finding again keeps the photo', async
   await expect(range(page, 'retouch.face_skin.smooth')).toBeEnabled();
   await expect(page.locator('.pg-cell')).toHaveCount(1);
 });
+
+test('an edit made while faces are being found is kept, with its own undo step (Codex P1 on #14)', async ({ page }) => {
+  await openApp(page);
+  await importPhotos(page, ['portrait-bride.jpg']);
+  await gotoTab(page, 'Retouch');
+  await ensureOpen(page, 'retouch.faces'); // starts finding faces
+  await gotoTab(page, 'Adjust');
+  await ensureOpen(page, 'adjust.exposure');
+  const exposure = page.locator('[data-param-id="adjust.exposure.exposure"] input[type="text"]');
+  await exposure.fill('1.25');
+  await exposure.press('Enter');
+  await expect(exposure).toHaveValue('+1.25');
+  await gotoTab(page, 'Retouch');
+  await expect(tool(page, 'retouch.faces').getByRole('button', { name: 'Face 1' })).toBeVisible({ timeout: 30_000 });
+  await gotoTab(page, 'Adjust');
+  await expect(exposure).toHaveValue('+1.25');
+  // Each is its own undo step (in whichever order they landed): one Undo removes exactly one of them.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await gotoTab(page, 'Retouch');
+  const facesLeft = await tool(page, 'retouch.faces').getByRole('button', { name: 'Face 1' }).count();
+  await gotoTab(page, 'Adjust');
+  const exposureLeft = (await exposure.inputValue()) === '+1.25';
+  expect(Number(facesLeft > 0) + Number(exposureLeft)).toBe(1);
+});

@@ -9,6 +9,7 @@ import { onHealStatus, setHealStatus, type HealStatus } from '../../services/ret
 import { SliderRow } from './controls';
 
 type Change = (next: EditRecipe, commit: boolean) => void;
+type UpdateFaces = (itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) => void;
 /** Which face the sliders edit: an index into `recipe.faces`, or every face. */
 export type FaceTarget = number | 'all';
 
@@ -30,6 +31,12 @@ export const FACE_SLIDERS: Readonly<Record<string, readonly { key: FaceSettingKe
 });
 
 type FindState = 'idle' | 'finding' | 'none' | 'unavailable' | 'failed';
+
+/**
+ * Searches in flight, per photo and source. The Faces tool unmounts when you change tab; coming back must join the
+ * running search, not start a second one whose result would land as another undo step.
+ */
+const inFlight = new Map<string, Promise<Awaited<ReturnType<typeof findFaces>>>>();
 const FIND_TEXT: Partial<Record<FindState, string>> = {
   finding: 'Finding faces…',
   none: 'No faces found',
@@ -39,26 +46,39 @@ const FIND_TEXT: Partial<Record<FindState, string>> = {
 
 interface FacesBodyProps {
   recipe: EditRecipe;
+  itemId: string | null;
   photoUrl: string | null;
   target: FaceTarget;
   onTarget: (t: FaceTarget) => void;
-  onChange: Change;
+  onUpdateFaces: UpdateFaces;
 }
 
-export const FacesBody: React.FC<FacesBodyProps> = ({ recipe, photoUrl, target, onTarget, onChange }) => {
+export const FacesBody: React.FC<FacesBodyProps> = ({ recipe, itemId, photoUrl, target, onTarget, onUpdateFaces }) => {
   const [state, setState] = useState<FindState>('idle');
   const tried = useRef<string | null>(null);
   const faces = recipe.faces;
 
   const run = async (url: string) => {
+    if (!itemId) return;
+    const forItem = itemId;
+    const key = `${forItem}|${url}`;
     tried.current = url;
     setState('finding');
     try {
-      const result = await findFaces(url);
-      if (tried.current !== url) return;
+      const pending = inFlight.get(key);
+      if (pending) {
+        // Another mount of this tool started the search and will apply it; just wait to show the outcome.
+        const result = await pending;
+        setState(result.status === 'found' ? 'idle' : result.status);
+        return;
+      }
+      const search = findFaces(url);
+      inFlight.set(key, search);
+      const result = await search.finally(() => inFlight.delete(key));
       if (result.status === 'found') {
-        onChange({ ...recipe, faces: [...result.faces] }, true);
-        onTarget(0);
+        // Applied to this photo's latest recipe, so edits made while finding are kept.
+        onUpdateFaces(forItem, () => [...result.faces]);
+        if (tried.current === url) onTarget(0);
         setState('idle');
       } else {
         setState(result.status);
@@ -127,9 +147,11 @@ interface FaceSlidersProps {
   toolId: string;
   label: string;
   recipe: EditRecipe;
+  itemId: string | null;
   target: FaceTarget;
   photoUrl: string | null;
   onChange: Change;
+  onUpdateFaces: UpdateFaces;
 }
 
 function useHealStatus(): HealStatus {
@@ -138,7 +160,7 @@ function useHealStatus(): HealStatus {
   return status;
 }
 
-export const FaceSlidersBody: React.FC<FaceSlidersProps> = ({ toolId, label, recipe, target, photoUrl, onChange }) => {
+export const FaceSlidersBody: React.FC<FaceSlidersProps> = ({ toolId, label, recipe, itemId, target, photoUrl, onChange, onUpdateFaces }) => {
   const faces = recipe.faces;
   const shown = faces[target === 'all' ? 0 : target];
   const heal = useHealStatus();
@@ -148,13 +170,18 @@ export const FaceSlidersBody: React.FC<FaceSlidersProps> = ({ toolId, label, rec
   /** Setting Blemishes finds the spots again for the edited faces, then commits once (one undo step). */
   const commitBlemishes = async (value: number) => {
     const next = withFaceSetting(faces, target, 'blemishes', value);
-    if (!photoUrl) return;
+    if (!photoUrl || !itemId) return;
     const indices = target === 'all' ? next.map((_, i) => i) : [target];
     setHealStatus({ kind: 'busy', text: 'Finding spots…' });
     try {
       const found = await detectBlemishes(photoUrl, next, indices);
       setHealStatus({ kind: 'idle' });
-      onChange({ ...recipe, faces: found }, true);
+      // Merge into the photo's latest faces; if they were found again meanwhile, these spots no longer apply.
+      onUpdateFaces(itemId, (latest) =>
+        latest.length !== found.length
+          ? null
+          : latest.map((f, i) => (indices.includes(i) ? { ...f, blemishes: value, blemish_spots: found[i].blemish_spots } : f)),
+      );
     } catch (err) {
       console.error('[photogenix-retouch] finding blemishes failed', err);
       setHealStatus({ kind: 'error', text: 'Could not find spots' });

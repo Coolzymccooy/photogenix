@@ -172,6 +172,8 @@ fn retouch_face(img: &mut LinearImage16, face: &FaceRetouch) {
     }
     if face.iris > 0.0 && !irises.is_empty() {
         let iris_area = Mask::new(r.w, r.h, &irises, Edge::Inner(fw * SMALL_FEATHER * 0.5));
+        // Only the visible part of the iris: on a squint the circle runs under the eyelids.
+        let opening = Mask::new(r.w, r.h, &eye_shapes, Edge::Inner(fw * SMALL_FEATHER * 0.5));
         let radius = face.left_iris[2].max(face.right_iris[2]) * iw;
         let a = face.iris / 100.0;
         for plane in planes.iter_mut() {
@@ -179,7 +181,7 @@ fn retouch_face(img: &mut LinearImage16, face: &FaceRetouch) {
             for y in 0..r.h {
                 for x in 0..r.w {
                     let i = y * r.w + x;
-                    let m = iris_area.at(x, y) * a;
+                    let m = iris_area.at(x, y) * opening.at(x, y) * a;
                     if m > 0.0 {
                         plane[i] += m * (1.5 * (plane[i] - soft[i]) + 0.03);
                         touched[i] = true;
