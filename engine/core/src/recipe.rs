@@ -152,6 +152,10 @@ pub enum BaseCurve {
     Linear,
 }
 
+fn legacy_base_curve() -> BaseCurve {
+    BaseCurve::Linear
+}
+
 /// Non-destructive parametric edit recipe shared between Rust (native + WASM) and TypeScript.
 /// Each schema version reads older JSON payloads through serde defaults (v3 added the Release 4 colour tools).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,7 +167,8 @@ pub enum BaseCurve {
 pub struct EditRecipe {
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
-    #[serde(default)]
+    // Recipes saved before the base curve was introduced already have a defined look.
+    #[serde(default = "legacy_base_curve")]
     pub base_curve: BaseCurve,
 
     // --- White balance & Exposure (v1) ---

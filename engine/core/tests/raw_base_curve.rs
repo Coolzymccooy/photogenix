@@ -26,3 +26,10 @@ fn linear_preserves_raw_and_auto_leaves_non_raw_unchanged() {
     assert_eq!(render_linear16(&ramp(true), &linear).pixels, ramp(true).pixels);
     assert_eq!(render_linear16(&ramp(false), &EditRecipe::default()).pixels, ramp(false).pixels);
 }
+
+#[test]
+fn legacy_recipe_json_preserves_the_linear_render() {
+    let legacy: EditRecipe = serde_json::from_str("{}").unwrap();
+    assert_eq!(legacy.base_curve, BaseCurve::Linear);
+    assert_eq!(render_linear16(&ramp(true), &legacy).pixels, ramp(true).pixels);
+}

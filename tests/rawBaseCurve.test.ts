@@ -1,12 +1,15 @@
 import { invoke } from '@tauri-apps/api/core';
 import { expect, test, vi } from 'vitest';
 import { renderNeutralFullDesktop } from '../services/engineClient';
+import { createDefaultRecipe } from '../services/variantManager';
 import { sanitizeRecipe } from '../services/webglPreview';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
-test('defaults to Auto and preserves an explicit Linear base curve', () => {
-  expect(sanitizeRecipe({}).base_curve).toBe('auto');
+test('new recipes use Auto, while older recipes retain their Linear look', () => {
+  expect(createDefaultRecipe().base_curve).toBe('auto');
+  expect(sanitizeRecipe({}).base_curve).toBe('linear');
+  expect(sanitizeRecipe({ base_curve: 'auto' }).base_curve).toBe('auto');
   expect(sanitizeRecipe({ base_curve: 'linear' }).base_curve).toBe('linear');
 });
 
