@@ -5,7 +5,7 @@
   "identifier": "com.tiwaton.photogenix",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build:desktop:frontend",
     "devUrl": "http://localhost:3080",
     "frontendDist": "../dist"
   },
