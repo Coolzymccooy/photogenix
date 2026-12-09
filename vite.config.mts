@@ -9,7 +9,7 @@ import react from "@vitejs/plugin-react";
  * - All Gemini calls are proxied through the backend at /api.
  */
 export default defineConfig(({ command, mode }) => {
-  const excludeLama = command === "build" && mode !== "desktop";
+  const excludeLama = command === "build" && mode !== "bundled";
   let resolvedConfig: ResolvedConfig;
   return {
     server: {

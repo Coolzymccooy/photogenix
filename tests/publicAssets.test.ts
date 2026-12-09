@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 
 test.each([
   ['production', false],
-  ['desktop', true],
+  ['bundled', true],
 ] as const)('%s build includes LaMa: %s', async (mode, includesLama) => {
   const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'photogenix-build-'));
   try {
