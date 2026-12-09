@@ -150,7 +150,16 @@ describe('Native Rust vs WASM engine parity', () => {
     expect(wasmTiff.length).toBeGreaterThan(wasmJpg.length);
     expect(Buffer.compare(Buffer.from(wasmTiff), Buffer.from(nativeTiff))).toBe(0);
 
-    // 5. Tiny 1x1 and 10x10 extreme crop edge-cases never trap in WASM
+    // 5. A rotated phone JPEG (EXIF orientation 6, issue #15): both engines turn it upright identically
+    const ROTATED_IMG = path.join(root, 'e2e/fixtures/orientation-6.jpg');
+    const wasmRotated = wasm.renderPreviewRgba(new Uint8Array(fs.readFileSync(ROTATED_IMG)), TEST_RECIPE);
+    const nativeRotated = new Uint8Array(
+      execFileSync(NATIVE_CLI, ['rgba8', ROTATED_IMG, recipeJson], { maxBuffer: 64 * 1024 * 1024 })
+    );
+    expect(wasmRotated.length).toBeGreaterThan(0);
+    expect(Buffer.compare(Buffer.from(wasmRotated), Buffer.from(nativeRotated))).toBe(0);
+
+    // 6. Tiny 1x1 and 10x10 extreme crop edge-cases never trap in WASM
     const extremeCropRecipe: EditRecipe = {
       ...TEST_RECIPE,
       rotation_deg: 0,

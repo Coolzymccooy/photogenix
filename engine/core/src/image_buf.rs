@@ -4,7 +4,8 @@ use crate::color::{
 };
 use crate::recipe::{EditRecipe, HistogramData, ImageInfo};
 use image::codecs::jpeg::JpegEncoder;
-use image::{DynamicImage, GenericImageView, ImageFormat};
+use image::metadata::Orientation;
+use image::{DynamicImage, GenericImageView, ImageDecoder, ImageFormat, ImageReader};
 use std::io::Cursor;
 use thiserror::Error;
 use tiff::encoder::colortype::RGB16;
@@ -113,7 +114,7 @@ fn decode_image_bytes_internal(
                 | ImageFormat::Gif
         )
     ) {
-        if let Ok(decoded) = image::load_from_memory(bytes) {
+        if let Ok(decoded) = decode_upright(bytes) {
             return dynamic_to_linear16(decoded);
         }
     }
@@ -127,7 +128,7 @@ fn decode_image_bytes_internal(
     #[cfg(not(feature = "libraw"))]
     let _ = half_size_raw;
 
-    if let Ok(decoded) = image::load_from_memory(bytes) {
+    if let Ok(decoded) = decode_upright(bytes) {
         return dynamic_to_linear16(decoded);
     }
 
@@ -145,6 +146,28 @@ fn decode_image_bytes_internal(
             "could not decode buffer as JPEG, PNG, TIFF, WebP, or LibRaw camera RAW".to_string(),
         ))
     }
+}
+
+/// Decodes a raster file and applies its EXIF orientation (JPEG, TIFF, WebP, PNG), so the engine sees the
+/// photo the same way up as the browser does. A tag that is missing or unreadable means upright.
+fn decode_upright(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+    let mut decoder = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;
+    let orientation = read_orientation(&mut decoder);
+    let mut img = DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(orientation);
+    Ok(img)
+}
+
+/// The EXIF block's own orientation first, accepting the `Exif\0\0` prefix some writers (libvips, ImageMagick)
+/// leave on WebP EXIF chunks, which the decoders do not parse; then the decoder's answer (TIFF keeps it as a tag).
+fn read_orientation(decoder: &mut impl ImageDecoder) -> Orientation {
+    if let Ok(Some(exif)) = decoder.exif_metadata() {
+        let tiff = exif.strip_prefix(b"Exif\0\0".as_slice()).unwrap_or(&exif);
+        if let Some(orientation) = Orientation::from_exif_chunk(tiff) {
+            return orientation;
+        }
+    }
+    decoder.orientation().unwrap_or(Orientation::NoTransforms)
 }
 
 /// Bilinear downscaler in 16-bit linear light so large 30–100 MP captures stay fast for preview.
