@@ -75,6 +75,23 @@ describe('models', () => {
     );
     expect(problems.some((p) => p.includes('ok.task'))).toBe(false);
   });
+
+  it('lets a large fetched model be absent, but only with a checked sha256', () => {
+    const root = mkdtempSync(join(os.tmpdir(), 'pg-licences-'));
+    mkdirSync(join(root, 'licences'));
+    writeFileSync(join(root, 'licences/policy.json'), JSON.stringify(policy));
+    writeFileSync(
+      join(root, 'licences/models.json'),
+      JSON.stringify({
+        models: [
+          { path: 'public/models/big/a.onnx', licence: 'Apache-2.0', source: 'https://example.test/a', committed: false, sha256: 'a'.repeat(64) },
+          { path: 'public/models/big/b.onnx', licence: 'Apache-2.0', source: 'https://example.test/b', committed: false },
+        ],
+      }),
+    );
+    const problems = gate.modelProblems(root);
+    expect(problems).toEqual([expect.stringMatching(/b\.onnx: a fetched model needs its sha256/)]);
+  });
 });
 
 describe('what PhotoGenix ships today', () => {

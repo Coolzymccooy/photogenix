@@ -121,3 +121,6 @@ playwright-report/
 
 # MediaPipe WASM copied from node_modules by scripts/stage-mediapipe.cjs
 public/models/mediapipe/wasm/
+
+# LaMa inpainting model (208 MB): fetched and checked by scripts/fetch-lama.cjs, never committed
+public/models/lama/

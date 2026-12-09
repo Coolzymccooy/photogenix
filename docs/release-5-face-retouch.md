@@ -27,8 +27,12 @@ Pure maths and masks are unit tested in Rust; the panel and the full path are co
 
 ## Later slices
 
-- **Blemishes and stray hair** need inpainting. LaMa (Apache-2.0) is the candidate; downloading it needs the
-  operator's yes, and it must pass the licence gate.
+- **Blemishes and stray hair** use LaMa inpainting. Approved 2026-12-09: `lama_fp32.onnx` (208 MB, Apache-2.0), Carve's
+  ONNX conversion of the official big-lama weights, sha256 `1faef530…68d6`. Too large for git: `node scripts/fetch-lama.cjs`
+  downloads and verifies it (listed in `licences/models.json` with `committed: false`). Checked on this Mac with ONNX
+  Runtime (CPU): six painted spots on a 512 px face crop removed cleanly in 1.2 s, nothing outside the mask changed
+  (`docs/release-5-lama-check.jpg`; the source photo is a generated test portrait). Runs on fixed 512 x 512 patches, so
+  blemishes are fixed patch by patch around each face.
 - **Skin tone** (even out colour across a face and body), **body skin**, **shine**, **contouring**.
 - **Lens correction** with lensfun (LGPL library, CC-BY-SA data): download and licence review first.
 - **People** across photos needs a face-recognition model with a commercial licence; none is approved yet.

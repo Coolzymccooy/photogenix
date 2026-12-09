@@ -161,7 +161,9 @@ function modelProblems(root = ROOT, policy = loadPolicy(root)) {
     if (!m.licence || !expressionAllowed(m.licence, allowed)) problems.push(`model ${m.path}: licence "${m.licence}" is not allowed`);
     if (!m.source) problems.push(`model ${m.path}: no source recorded`);
     const isRuntimeCopy = m.source && m.source.startsWith('npm:');
-    if (!isRuntimeCopy && !existsSync(join(root, m.path))) problems.push(`model ${m.path}: listed but missing`);
+    const fetched = m.committed === false; // too large for git: fetched by a script, may be absent
+    if (fetched && !/^[0-9a-f]{64}$/.test(m.sha256 ?? '')) problems.push(`model ${m.path}: a fetched model needs its sha256`);
+    if (!isRuntimeCopy && !fetched && !existsSync(join(root, m.path))) problems.push(`model ${m.path}: listed but missing`);
   }
   return problems;
 }

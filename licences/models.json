@@ -1,5 +1,5 @@
 {
-  "$comment": "Every AI model file PhotoGenix ships or downloads. The licence gate fails when a file under public/models has no entry here, when an entry's licence is not allowed by policy.json, or when a model the staging script verifies is missing. Research-only and non-commercial models (for example CodeFormer, InsightFace's recognition models) must never be added.",
+  "$comment": "Every AI model file PhotoGenix ships or downloads. The licence gate fails when a file under public/models has no entry here, when an entry's licence is not allowed by policy.json, or when a model the staging script verifies is missing. Research-only and non-commercial models (for example CodeFormer, InsightFace's recognition models) must never be added. Models too large for git carry \"committed\": false and are fetched by a script that checks their sha256; the gate does not require them on disk.",
   "models": [
     {
       "path": "public/models/mediapipe/blaze_face_short_range.tflite",
@@ -21,6 +21,16 @@
       "licence": "Apache-2.0",
       "source": "npm:@mediapipe/tasks-vision",
       "reviewed": "2026-12-08"
+    },
+    {
+      "path": "public/models/lama/lama_fp32.onnx",
+      "use": "Inpainting for blemish and stray-hair removal (Release 5)",
+      "licence": "Apache-2.0",
+      "source": "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx",
+      "origin": "ONNX conversion by Carve of big-lama from advimman/lama (Apache-2.0)",
+      "sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+      "committed": false,
+      "reviewed": "2026-12-09"
     }
   ]
 }
