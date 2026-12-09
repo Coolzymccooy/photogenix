@@ -4,7 +4,7 @@
  * faces in group shots big enough for the landmarker. If the model cannot load, callers get `null` and carry on.
  */
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
-import type { Face } from './faces';
+import type { Face, Point } from './faces';
 import { eyeReading, eyesJudgeable, faceCrop, type EyeReading } from './eyes';
 
 const BASE = `${import.meta.env.BASE_URL ?? '/'}models/mediapipe`;
@@ -55,5 +55,30 @@ export async function readEyes(canvas: HTMLCanvasElement, faces: readonly Face[]
     ctx.drawImage(canvas, c.x * W, c.y * H, c.w * W, c.h * H, 0, 0, CROP_EDGE, CROP_EDGE);
     const result = lm.detect(scratch);
     return eyeReading(result.faceBlendshapes?.[0]?.categories ?? [], result.faceLandmarks?.[0] ?? []);
+  });
+}
+
+/**
+ * The landmarker's 478 points for each face, mapped back to the whole image (normalised 0-1), for retouch.
+ * A face too small to read gets `undefined`. Returns `null` when the model is unavailable.
+ */
+export async function readFaceMeshes(canvas: HTMLCanvasElement, faces: readonly Face[]): Promise<readonly (readonly Point[] | undefined)[] | null> {
+  if (faces.length === 0) return [];
+  const lm = await loadLandmarker();
+  if (!lm) return null;
+  const W = canvas.width;
+  const H = canvas.height;
+  const scratch = document.createElement('canvas');
+  scratch.width = CROP_EDGE;
+  scratch.height = CROP_EDGE;
+  const ctx = scratch.getContext('2d');
+  if (!ctx) return null;
+  return faces.map((face) => {
+    if (!eyesJudgeable(face, W)) return undefined;
+    const c = faceCrop(face, W / H);
+    ctx.clearRect(0, 0, CROP_EDGE, CROP_EDGE);
+    ctx.drawImage(canvas, c.x * W, c.y * H, c.w * W, c.h * H, 0, 0, CROP_EDGE, CROP_EDGE);
+    const points = lm.detect(scratch).faceLandmarks?.[0];
+    return points && points.length >= 468 ? points.map((p) => ({ x: c.x + p.x * c.w, y: c.y + p.y * c.h })) : undefined;
   });
 }

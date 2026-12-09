@@ -20,7 +20,7 @@ export interface ImageVariant {
 
 export function createDefaultRecipe(): EditRecipe {
   return {
-    schema_version: 3,
+    schema_version: 4,
     exposure_ev: 0,
     contrast: 0,
     temperature_k: 5500,
@@ -48,6 +48,7 @@ export function createDefaultRecipe(): EditRecipe {
     crop_w: 1,
     crop_h: 1,
     ...neutralColourTools(),
+    faces: [],
   };
 }
 

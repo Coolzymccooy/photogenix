@@ -23,6 +23,8 @@ import { SliderRow } from './controls';
 import { CopyApplyBody, CropBody, HistogramBody, PresetsBody, RotationButtons } from './toolBodies';
 import { CollectionsBody, FiltersBody, KeywordsBody, MetadataBody, ProjectsBody } from './libraryTools';
 import { AutoBody, BlackWhiteBody, ColourEditorBody, CurveBody } from './colourBodies';
+import { FACE_SLIDERS, FaceSlidersBody, FacesBody, type FaceTarget } from './retouchBodies';
+import { withFaceSetting } from '../../services/retouch/faceRegions';
 import type { AutoPart } from '../../services/colour/autoAdjust';
 import { neutralColourTools } from '../../services/variantManager';
 import { ExportMetadataBody, GridBody, HotFolderBody, ImportBody, NavigatorBody, SmartSearchBody, type R3Props } from './r3Bodies';
@@ -76,6 +78,8 @@ export interface ToolPanelProps {
   r3: R3Props;
   generateTools: React.ReactNode;
   onAutoAdjust: (parts: readonly AutoPart[]) => Promise<void>;
+  /** The unedited photo the engine works from (face regions are found on it). */
+  photoUrl: string | null;
 }
 
 /** Tools whose settings are not slider params: what their reset button puts back. */
@@ -94,6 +98,10 @@ const CUSTOM_RESETS: Partial<Record<string, () => Partial<EditRecipe>>> = {
 export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
   const { tab, onTabChange, recipe, onChangeRecipe } = props;
   const [open, setOpen] = useState<ReadonlySet<string>>(initialOpen);
+  const [faceTarget, setFaceTarget] = useState<FaceTarget>(0);
+  const photoId = props.currentItem?.id;
+  useEffect(() => setFaceTarget(0), [photoId]);
+  const target: FaceTarget = faceTarget === 'all' || faceTarget < recipe.faces.length ? faceTarget : 0;
 
   useEffect(() => {
     localStorage.setItem(OPEN_KEY, JSON.stringify([...open]));
@@ -114,9 +122,11 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
       const def = getParam(id);
       return withParam(r, def, def.def);
     }, recipe);
-    onChangeRecipe({ ...next, ...CUSTOM_RESETS[t.id]?.() }, true);
+    const faces = (FACE_SLIDERS[t.id] ?? []).reduce((fs, { key }) => withFaceSetting(fs, target, key, 0), next.faces);
+    onChangeRecipe({ ...next, faces, ...CUSTOM_RESETS[t.id]?.() }, true);
   };
-  const canReset = (t: ToolDef) => (t.params?.length ?? 0) > 0 || CUSTOM_RESETS[t.id] !== undefined;
+  const canReset = (t: ToolDef) =>
+    (t.params?.length ?? 0) > 0 || CUSTOM_RESETS[t.id] !== undefined || (FACE_SLIDERS[t.id] !== undefined && recipe.faces.length > 0);
 
   const body = (t: ToolDef): React.ReactNode => {
     switch (t.kind) {
@@ -157,6 +167,10 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
         return <BlackWhiteBody recipe={recipe} onChange={onChangeRecipe} />;
       case 'auto':
         return <AutoBody disabled={!props.currentItem} onAuto={props.onAutoAdjust} />;
+      case 'faces':
+        return <FacesBody recipe={recipe} photoUrl={props.photoUrl} target={target} onTarget={setFaceTarget} onChange={onChangeRecipe} />;
+      case 'face-sliders':
+        return <FaceSlidersBody toolId={t.id} label={t.label} recipe={recipe} target={target} onChange={onChangeRecipe} />;
       case 'histogram':
         return <HistogramBody histogram={props.histogram} captureInfo={props.captureInfo} />;
       case 'presets':

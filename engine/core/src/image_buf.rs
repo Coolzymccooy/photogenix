@@ -459,7 +459,9 @@ fn apply_spatial_detail(buf: &mut [[f32; 3]], width: usize, height: usize, rcp: 
 /// Core float linear renderer shared by `render_linear16`, `render_rgba8`, and exports.
 fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec<[f32; 3]>) {
     let rcp = recipe.sanitized();
-    let geom = apply_geometry(src, &rcp);
+    // Faces are retouched on the source, before crop and rotation, because their regions are in source coordinates.
+    let retouched = crate::retouch::apply_faces(src, &rcp.faces);
+    let geom = apply_geometry(retouched.as_ref().unwrap_or(src), &rcp);
     let w = geom.width as usize;
     let h = geom.height as usize;
 

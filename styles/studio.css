@@ -190,3 +190,11 @@
 .pg-band:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: 1px; }
 .pg-band-swatch { width: 12px; height: 12px; border-radius: 50%; }
 .pg-band.is-edited .pg-band-swatch { box-shadow: 0 0 0 2px var(--pg-pane), 0 0 0 3px var(--pg-text-2); }
+
+/* Release 5 retouch: face picker */
+.pg-faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 4px; }
+.pg-face { aspect-ratio: 1; border-radius: 2px; border: 1px solid var(--pg-hairline); background-color: var(--pg-sunken); background-repeat: no-repeat; }
+.pg-face.is-active { border-color: var(--pg-accent-line); box-shadow: inset 0 0 0 1px var(--pg-accent-line); }
+.pg-face:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: 1px; }
+.pg-face-all { font-size: var(--pg-fs-xs); color: var(--pg-text-2); }
+.pg-face-all.is-active { color: var(--pg-text); }

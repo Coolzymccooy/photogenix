@@ -3,6 +3,7 @@ pub mod colour_tools;
 pub mod image_buf;
 pub mod local_ai;
 pub mod recipe;
+pub mod retouch;
 
 pub use color::{apply_recipe_linear_rgb, linear_to_srgb, srgb_to_linear, white_balance_gains};
 pub use image_buf::{
@@ -12,7 +13,10 @@ pub use image_buf::{
 };
 pub use local_ai::{LocalAiBackend, LocalAiCapability, LocalAiStatus, NoopLocalAiBackend};
 pub use colour_tools::ColourTools;
-pub use recipe::{EditRecipe, ExportFormat, HistogramData, ImageInfo, HSL_BANDS, MAX_CURVE_POINTS, RECIPE_SCHEMA_VERSION};
+pub use recipe::{
+    EditRecipe, ExportFormat, FaceRetouch, HistogramData, ImageInfo, HSL_BANDS, MAX_CURVE_POINTS, MAX_FACES,
+    MAX_REGION_POINTS, RECIPE_SCHEMA_VERSION,
+};
 
 #[cfg(test)]
 mod tests {

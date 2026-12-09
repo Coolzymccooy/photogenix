@@ -40,6 +40,8 @@ export type ToolKind =
   | 'colour-editor'
   | 'black-white'
   | 'auto'
+  | 'faces'
+  | 'face-sliders'
   | 'planned';
 
 export interface ToolDef {
@@ -180,11 +182,12 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   { id: 'adjust.auto', tab: 'adjust', label: 'Auto adjust', kind: 'auto' },
 
   // Retouch
+  { id: 'retouch.faces', tab: 'retouch', label: 'Faces', kind: 'faces', openByDefault: true },
   planned('retouch', 'people', 'People', 5),
-  planned('retouch', 'face-skin', 'Face skin', 5),
+  { id: 'retouch.face-skin', tab: 'retouch', label: 'Face skin', kind: 'face-sliders', openByDefault: true },
   planned('retouch', 'stray-hair', 'Stray hair', 5),
-  planned('retouch', 'eyes', 'Eyes', 5),
-  planned('retouch', 'teeth', 'Teeth', 5),
+  { id: 'retouch.eyes', tab: 'retouch', label: 'Eyes', kind: 'face-sliders' },
+  { id: 'retouch.teeth', tab: 'retouch', label: 'Teeth', kind: 'face-sliders' },
   planned('retouch', 'body-skin', 'Body skin', 5),
   planned('retouch', 'skin-tone', 'Skin tone', 5),
   planned('retouch', 'liquify', 'Liquify and shape', 7),

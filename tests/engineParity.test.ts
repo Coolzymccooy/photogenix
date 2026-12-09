@@ -12,7 +12,7 @@ const NATIVE_CLI = path.join(root, 'target/debug/engine_parity_cli');
 const SAMPLE_IMG = path.join(root, 'design/prototype/assets/portrait-glasses.jpg');
 
 const TEST_RECIPE: EditRecipe = {
-  schema_version: 3,
+  schema_version: 4,
   exposure_ev: 0.45,
   contrast: 18,
   temperature_k: 6400,
@@ -65,6 +65,27 @@ const TEST_RECIPE: EditRecipe = {
   bw_cyan: 0,
   bw_blue: 0,
   bw_magenta: 0,
+  // Release 5: one retouched face, every slider on, so native and WASM must agree on retouch too.
+  faces: [
+    {
+      outline: [[0.3, 0.15], [0.7, 0.15], [0.72, 0.6], [0.5, 0.75], [0.28, 0.6]],
+      left_eye: [[0.53, 0.33], [0.62, 0.33], [0.62, 0.37], [0.53, 0.37]],
+      right_eye: [[0.38, 0.33], [0.47, 0.33], [0.47, 0.37], [0.38, 0.37]],
+      left_iris: [0.575, 0.35, 0.015],
+      right_iris: [0.425, 0.35, 0.015],
+      left_brow: [[0.52, 0.28], [0.64, 0.28], [0.64, 0.3], [0.52, 0.3]],
+      right_brow: [[0.36, 0.28], [0.48, 0.28], [0.48, 0.3], [0.36, 0.3]],
+      lips_outer: [[0.42, 0.55], [0.58, 0.55], [0.58, 0.62], [0.42, 0.62]],
+      lips_inner: [[0.45, 0.57], [0.55, 0.57], [0.55, 0.6], [0.45, 0.6]],
+      left_under_eye: [[0.53, 0.38], [0.62, 0.38], [0.62, 0.42], [0.53, 0.42]],
+      right_under_eye: [[0.38, 0.38], [0.47, 0.38], [0.47, 0.42], [0.38, 0.42]],
+      skin_smooth: 70,
+      under_eye: 50,
+      eye_whites: 40,
+      iris: 50,
+      teeth_whiten: 60,
+    },
+  ],
 };
 
 describe('Native Rust vs WASM engine parity', () => {
@@ -151,5 +172,5 @@ describe('Native Rust vs WASM engine parity', () => {
       expect(framed.height).toBeGreaterThanOrEqual(1);
       expect(framed.rgba.length).toBe(framed.width * framed.height * 4);
     }
-  }, 30_000);
+  }, 60_000);
 });

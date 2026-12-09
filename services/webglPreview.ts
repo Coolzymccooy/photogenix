@@ -5,6 +5,7 @@
  */
 
 import type { EditRecipe } from './generated/EditRecipe';
+import type { FaceRetouch } from './generated/FaceRetouch';
 
 export const MAX_PREVIEW_CHANNEL_DELTA = 1; // <= 1 LSB out of 255
 
@@ -111,7 +112,7 @@ export function sanitizeRecipe(recipe: Partial<EditRecipe>): EditRecipe {
   const rawSteps = recipe.rotate_90_steps ?? 0;
   const steps = Number.isFinite(rawSteps) ? Math.trunc(rawSteps) : 0;
   return {
-    schema_version: 3,
+    schema_version: 4,
     exposure_ev: clampFinite(recipe.exposure_ev ?? 0, -5, 5, 0),
     contrast: clampFinite(recipe.contrast ?? 0, -100, 100, 0),
     temperature_k: clampFinite(recipe.temperature_k ?? 5500, 2000, 12000, 5500),
@@ -139,7 +140,49 @@ export function sanitizeRecipe(recipe: Partial<EditRecipe>): EditRecipe {
     crop_w: cw,
     crop_h: ch,
     ...sanitizeColourTools(recipe),
+    faces: sanitizeFaces(recipe.faces),
   };
+}
+
+const MAX_FACES = 8;
+const MAX_REGION_POINTS = 64;
+type Region = [number, number][];
+
+function sanitizeRegion(pts: readonly (readonly number[])[] | undefined): Region {
+  const clean = (pts ?? [])
+    .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))
+    .map((p): [number, number] => [clamp(p[0], 0, 1), clamp(p[1], 0, 1)]);
+  if (clean.length <= MAX_REGION_POINTS) return clean;
+  return Array.from({ length: MAX_REGION_POINTS }, (_, i) => clean[Math.floor((i * clean.length) / MAX_REGION_POINTS)]);
+}
+
+const sanitizeIris = (c: readonly number[] | undefined): [number, number, number] => [
+  clampFinite(c?.[0] ?? 0, 0, 1, 0),
+  clampFinite(c?.[1] ?? 0, 0, 1, 0),
+  clampFinite(c?.[2] ?? 0, 0, 0.25, 0),
+];
+const amount = (v: number | undefined) => clampFinite(v ?? 0, 0, 100, 0);
+
+/** Mirrors Rust `FaceRetouch::sanitized`: at most 8 faces, 64 points a region, coordinates 0-1, sliders 0-100. */
+export function sanitizeFaces(faces: readonly Partial<FaceRetouch>[] | undefined): FaceRetouch[] {
+  return (faces ?? []).slice(0, MAX_FACES).map((f) => ({
+    outline: sanitizeRegion(f.outline),
+    left_eye: sanitizeRegion(f.left_eye),
+    right_eye: sanitizeRegion(f.right_eye),
+    left_iris: sanitizeIris(f.left_iris),
+    right_iris: sanitizeIris(f.right_iris),
+    left_brow: sanitizeRegion(f.left_brow),
+    right_brow: sanitizeRegion(f.right_brow),
+    lips_outer: sanitizeRegion(f.lips_outer),
+    lips_inner: sanitizeRegion(f.lips_inner),
+    left_under_eye: sanitizeRegion(f.left_under_eye),
+    right_under_eye: sanitizeRegion(f.right_under_eye),
+    skin_smooth: amount(f.skin_smooth),
+    under_eye: amount(f.under_eye),
+    eye_whites: amount(f.eye_whites),
+    iris: amount(f.iris),
+    teeth_whiten: amount(f.teeth_whiten),
+  }));
 }
 
 const MAX_CURVE_POINTS = 16;

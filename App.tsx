@@ -1497,6 +1497,7 @@ const App: React.FC = () => {
             r3={r3Props}
             generateTools={generateTools}
             onAutoAdjust={handleAutoAdjust}
+            photoUrl={activeBaseUrlForDevelop}
           />
         )}
         <main className="pg-main flex flex-col flex-1 relative" aria-label="Photo">

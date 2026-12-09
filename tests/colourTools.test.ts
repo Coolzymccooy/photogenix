@@ -70,7 +70,7 @@ describe('curve maths (mirrors the engine)', () => {
 describe('recipe v3', () => {
   it('defaults every colour tool to neutral and sanitises like the engine', () => {
     const d = createDefaultRecipe();
-    expect(d.schema_version).toBe(3);
+    expect(d.schema_version).toBe(4);
     expect(sanitizeRecipe(d)).toEqual(d);
     const wild = sanitizeRecipe({ levels_in_black: 250, levels_in_white: 10, cb_mid_hue: -30, hsl_hue: [500, NaN] as never, curve_rgb: [[2, 0.5], [0.5, NaN], [0.502, 1]] });
     expect(wild.levels_in_white).toBe(252);

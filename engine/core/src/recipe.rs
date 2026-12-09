@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(test, feature = "ts-export"))]
 use ts_rs::TS;
 
-pub const RECIPE_SCHEMA_VERSION: u32 = 3;
+pub const RECIPE_SCHEMA_VERSION: u32 = 4;
 
 fn default_schema_version() -> u32 {
     RECIPE_SCHEMA_VERSION
@@ -21,6 +21,105 @@ fn default_255() -> f32 {
 pub const HSL_BANDS: usize = 8;
 /// Most control points a curve keeps.
 pub const MAX_CURVE_POINTS: usize = 16;
+/// Most faces one photo retouches (the largest are kept).
+pub const MAX_FACES: usize = 8;
+/// Most points one face region polygon keeps.
+pub const MAX_REGION_POINTS: usize = 64;
+
+/// One face's retouch: its regions, found by the face landmarker and normalised to the uncropped source image
+/// (x and y 0-1), and its sliders (0-100). An iris is `[centre x, centre y, radius as a share of image width]`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(any(test, feature = "ts-export"), derive(TS))]
+#[cfg_attr(
+    any(test, feature = "ts-export"),
+    ts(export, export_to = "../../../services/generated/")
+)]
+pub struct FaceRetouch {
+    #[serde(default)]
+    pub outline: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub left_eye: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub right_eye: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub left_iris: [f32; 3],
+    #[serde(default)]
+    pub right_iris: [f32; 3],
+    #[serde(default)]
+    pub left_brow: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub right_brow: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub lips_outer: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub lips_inner: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub left_under_eye: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub right_under_eye: Vec<[f32; 2]>,
+    /// Face skin: lowers blotches and uneven tone, keeps pores.
+    #[serde(default)]
+    pub skin_smooth: f32,
+    /// Face skin: lifts areas under the eyes that are darker than the cheek around them.
+    #[serde(default)]
+    pub under_eye: f32,
+    #[serde(default)]
+    pub eye_whites: f32,
+    #[serde(default)]
+    pub iris: f32,
+    #[serde(default)]
+    pub teeth_whiten: f32,
+}
+
+impl FaceRetouch {
+    pub fn is_active(&self) -> bool {
+        [self.skin_smooth, self.under_eye, self.eye_whites, self.iris, self.teeth_whiten]
+            .iter()
+            .any(|v| *v > 1e-4)
+            && self.outline.len() >= 3
+    }
+
+    fn sanitized(&self) -> Self {
+        let region = |pts: &[[f32; 2]]| -> Vec<[f32; 2]> {
+            let clean: Vec<[f32; 2]> = pts
+                .iter()
+                .filter(|p| p[0].is_finite() && p[1].is_finite())
+                .map(|p| [p[0].clamp(0.0, 1.0), p[1].clamp(0.0, 1.0)])
+                .collect();
+            if clean.len() <= MAX_REGION_POINTS {
+                clean
+            } else {
+                (0..MAX_REGION_POINTS).map(|i| clean[i * clean.len() / MAX_REGION_POINTS]).collect()
+            }
+        };
+        let iris = |c: [f32; 3]| {
+            [
+                clamp_finite(c[0], 0.0, 1.0, 0.0),
+                clamp_finite(c[1], 0.0, 1.0, 0.0),
+                clamp_finite(c[2], 0.0, 0.25, 0.0),
+            ]
+        };
+        let amount = |v: f32| clamp_finite(v, 0.0, 100.0, 0.0);
+        Self {
+            outline: region(&self.outline),
+            left_eye: region(&self.left_eye),
+            right_eye: region(&self.right_eye),
+            left_iris: iris(self.left_iris),
+            right_iris: iris(self.right_iris),
+            left_brow: region(&self.left_brow),
+            right_brow: region(&self.right_brow),
+            lips_outer: region(&self.lips_outer),
+            lips_inner: region(&self.lips_inner),
+            left_under_eye: region(&self.left_under_eye),
+            right_under_eye: region(&self.right_under_eye),
+            skin_smooth: amount(self.skin_smooth),
+            under_eye: amount(self.under_eye),
+            eye_whites: amount(self.eye_whites),
+            iris: amount(self.iris),
+            teeth_whiten: amount(self.teeth_whiten),
+        }
+    }
+}
 
 /// Non-destructive parametric edit recipe shared between Rust (native + WASM) and TypeScript.
 /// Each schema version reads older JSON payloads through serde defaults (v3 added the Release 4 colour tools).
@@ -164,6 +263,10 @@ pub struct EditRecipe {
     pub bw_blue: f32,
     #[serde(default)]
     pub bw_magenta: f32,
+
+    // --- Per-face retouch (v4) ---
+    #[serde(default)]
+    pub faces: Vec<FaceRetouch>,
 }
 
 impl Default for EditRecipe {
@@ -221,6 +324,7 @@ impl Default for EditRecipe {
             bw_cyan: 0.0,
             bw_blue: 0.0,
             bw_magenta: 0.0,
+            faces: Vec::new(),
         }
     }
 }
@@ -340,6 +444,7 @@ impl EditRecipe {
             bw_cyan: clamp_finite(self.bw_cyan, -100.0, 100.0, 0.0),
             bw_blue: clamp_finite(self.bw_blue, -100.0, 100.0, 0.0),
             bw_magenta: clamp_finite(self.bw_magenta, -100.0, 100.0, 0.0),
+            faces: self.faces.iter().take(MAX_FACES).map(FaceRetouch::sanitized).collect(),
         }
     }
 
