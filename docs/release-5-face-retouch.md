@@ -38,8 +38,11 @@ Face skin gains **Blemishes** (0 to 100: how readily a spot counts as a blemish)
    Faces under 150 px wide are left alone.
    The spots are stored in the recipe (centre and radius, normalised), so export heals exactly what the preview shows
    and a later heal brush can add or remove spots.
-2. **Heal** before the engine runs: spots are grouped into 512 px windows (at native resolution for exports, scaled
-   down for previews) and filled by LaMa. Only the spots change; everything else is the original bytes.
+2. **Heal**: spots are grouped into 512 px windows and filled by LaMa; each spot becomes a small patch (pixels plus
+   a blend in alpha). The preview blends patches into its bytes. Exports make the patches at full size on the photo
+   as the engine decodes it (on desktop the engine's own full-size neutral render, so raw files work) and send only
+   the patches; the engine blends them into its 16-bit decode (`engine/core/src/heal_patch.rs`,
+   `engine_export_healed`, `pg_export_healed`). Everything outside the spots keeps its full bit depth.
 3. **Runtime**: ONNX Runtime Web with WebGPU (measured 2026-12-09 in Chrome on this Mac: 0.4 s a patch warm, 6.8 s to
    load; matches the CPU result within JPEG noise). Without WebGPU it falls back to WebAssembly on the CPU
    (3 s a patch with threads, about 11 s without cross-origin isolation). This replaces the earlier idea of native
@@ -48,9 +51,14 @@ Face skin gains **Blemishes** (0 to 100: how readily a spot counts as a blemish)
    no false spots on seven real portraits (light, medium and deep skin; a group of five; sunglasses); soft painted
    blemishes found 3 of 4 on light skin and 4 of 4 on deep skin, none extra. A local-only test
    (`e2e/local/`, git-ignored) repeats this on this Mac.
-5. **Known gaps.** Raw files: export refuses to heal until the engine can take healed patches (next step). Hair over
+5. **Raw check (2026-12-09).** On the operator's deep-skin CR3, three spots were healed through the native engine:
+   small raised bumps removed with the skin texture continuous and no offset; nothing else changed; 16-bit TIFF out.
+   A local-only test (`e2e/local/raw-heal.spec.ts`) repeats it.
+6. **Known gaps.** Hair over
    the forehead can still give a few false spots (one photo, 5 spots); a hair segmentation model would fix it.
-   Raised, lighter bumps are not found yet. Desktop WebGPU (WKWebView, WebView2) is not verified. The web build copies
+   Raised, lighter bumps are found only when they cast a dark edge. Desktop WebGPU (WKWebView, WebView2) and the
+   desktop healed-export command are not verified in the app window. JPEGs with EXIF rotation misplace regions
+   (issue #15). The web build copies
    the 208 MB model into `dist/`; a web deploy should leave it out.
 
 ## Later slices

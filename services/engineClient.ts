@@ -26,6 +26,17 @@ export interface WasmEngineExports {
     quality: number
   ) => number;
   pg_export_tiff16: (imgPtr: number, imgLen: number, rcpPtr: number, rcpLen: number) => number;
+  /** `quality` 1-100 exports JPEG, 0 exports 16-bit TIFF; the image buffer is a healed body (see `healedBody`). */
+  pg_export_healed: (bodyPtr: number, bodyLen: number, rcpPtr: number, rcpLen: number, quality: number) => number;
+}
+
+/** `[image length u32 LE][image][patches]`, the body of a healed export (engine `heal_patch.rs`). */
+export function healedBody(imageBytes: Uint8Array, patchBlob: Uint8Array): Uint8Array {
+  const body = new Uint8Array(4 + imageBytes.length + patchBlob.length);
+  new DataView(body.buffer).setUint32(0, imageBytes.length, true);
+  body.set(imageBytes, 4);
+  body.set(patchBlob, 4 + imageBytes.length);
+  return body;
 }
 
 const textEncoder = new TextEncoder();
@@ -109,6 +120,12 @@ export class WasmEngineInstance {
     return this.runBinaryOp(imageBytes, recipe, (ip, il, rp, rl) =>
       this.exports.pg_export_tiff16(ip, il, rp, rl)
     );
+  }
+
+  /** Export with healed blemish patches blended into the engine's own decode. */
+  exportHealed(imageBytes: Uint8Array, patchBlob: Uint8Array, recipe: EditRecipe, format: 'jpeg' | 'tiff16', quality = 92): Uint8Array {
+    const q = format === 'tiff16' ? 0 : Math.max(1, Math.min(100, Math.round(quality)));
+    return this.runBinaryOp(healedBody(imageBytes, patchBlob), recipe, (ip, il, rp, rl) => this.exports.pg_export_healed(ip, il, rp, rl, q));
   }
 }
 
@@ -208,6 +225,35 @@ export async function exportDesktopBinary(
   if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
   const buf = await invoke<ArrayBuffer>(cmd, imageBytes, { headers });
   return new Uint8Array(buf);
+}
+
+/** Desktop export with healed blemish patches (raw files included): the engine decodes, blends, then exports. */
+export async function exportDesktopHealed(
+  imageBytes: Uint8Array,
+  patchBlob: Uint8Array,
+  recipe: EditRecipe,
+  format: 'jpeg' | 'tiff16',
+  quality = 92,
+  fileExtension?: string
+): Promise<Uint8Array> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const headers: Record<string, string> = {
+    'x-photogenix-recipe': JSON.stringify(recipe),
+    'x-photogenix-format': format,
+    'x-photogenix-quality': String(quality),
+  };
+  if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
+  const buf = await invoke<ArrayBuffer>('engine_export_healed', healedBody(imageBytes, patchBlob), { headers });
+  return new Uint8Array(buf);
+}
+
+/** The photo as the engine decodes it for export (full size, no edits), as a high-quality JPEG. Desktop only. */
+export async function renderNeutralFullDesktop(imageBytes: Uint8Array, fileExtension?: string): Promise<Uint8Array> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const headers: Record<string, string> = { 'x-photogenix-max-edge': '0', 'x-photogenix-quality': '98' };
+  if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
+  const buf = await invoke<ArrayBuffer>('engine_decode_preview_jpeg', imageBytes, { headers });
+  return new Uint8Array(buf).subarray(8);
 }
 
 let cachedWebWasmPromise: Promise<WasmEngineInstance> | null = null;
@@ -336,20 +382,23 @@ export async function exportImageUnified(
   quality = 92,
   fileExtension?: string
 ): Promise<Uint8Array> {
-  // Blemish spots are healed first, at full size (LaMa runs in the page; the engine never sees the spots).
+  // Blemish spots: LaMa fills them in the page on a full-size neutral render (the engine's own decode on desktop, so
+  // raw files work), and only the healed patches go to the engine, which blends them into its 16-bit decode.
   const healSpots = recipe.faces?.some((f) => f.blemishes > 0 && f.blemish_spots.length > 0);
-  let bytes = imageBytes;
-  let ext = fileExtension;
+  const desktop = typeof window !== 'undefined' && isTauriRuntime();
   if (healSpots && typeof window !== 'undefined') {
-    const { healBytes } = await import('./retouch/heal');
-    bytes = await healBytes(imageBytes, recipe);
-    ext = 'png';
+    const { healPatchesFor } = await import('./retouch/heal');
+    const neutral = desktop ? await renderNeutralFullDesktop(imageBytes, fileExtension) : imageBytes;
+    const patches = await healPatchesFor(neutral, recipe);
+    if (desktop) return exportDesktopHealed(imageBytes, patches, recipe, format, quality, fileExtension);
+    const wasm = await getWebWasmEngine();
+    return wasm.exportHealed(imageBytes, patches, recipe, format, quality);
   }
-  if (typeof window !== 'undefined' && isTauriRuntime()) {
-    return exportDesktopBinary(bytes, recipe, format, quality, ext);
+  if (desktop) {
+    return exportDesktopBinary(imageBytes, recipe, format, quality, fileExtension);
   }
   const wasm = await getWebWasmEngine();
   return format === 'tiff16'
-    ? wasm.exportTiff16(bytes, recipe)
-    : wasm.exportJpeg(bytes, recipe, quality);
+    ? wasm.exportTiff16(imageBytes, recipe)
+    : wasm.exportJpeg(imageBytes, recipe, quality);
 }

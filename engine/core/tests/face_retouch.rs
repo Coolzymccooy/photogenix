@@ -164,7 +164,7 @@ fn iris_clarity_stays_inside_the_eye_opening_on_a_squint() {
         right_eye: rect(0.3, 0.405, 0.44, 0.415),
         ..face()
     };
-    let img = image(400, |x, y| {
+    let img = image(400, |x, _y| {
         let ring = if ((x * 400.0) as u32 / 2).is_multiple_of(2) { 0.04 } else { -0.04 };
         [0.3 + ring, 0.25 + ring, 0.22 + ring]
     });

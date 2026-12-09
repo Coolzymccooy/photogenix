@@ -7,8 +7,8 @@
 //!    `WebAssembly.instantiate` execution and native-vs-WASM byte parity tests.
 
 use photogenix_engine::{
-    compute_histogram, decode_image_bytes, export_jpeg, export_tiff16, render_rgba8,
-    render_rgba8_with_dims, EditRecipe,
+    apply_heal_patches, compute_histogram, decode_image_bytes, export_jpeg, export_tiff16, parse_heal_patches,
+    render_rgba8, render_rgba8_with_dims, split_healed_body, EditRecipe,
 };
 use std::alloc::{alloc, dealloc, Layout};
 use std::cell::RefCell;
@@ -232,4 +232,40 @@ pub unsafe extern "C" fn pg_export_tiff16(
         return -3;
     };
     store_output(bytes) as i32
+}
+
+/// # Safety
+/// Pointers must reference valid buffers in WASM linear memory.
+/// Export with healed blemish patches. `body` is `[image length u32 LE][image][patches]`
+/// (see `photogenix_engine::heal_patch`); `quality` 1-100 exports JPEG, 0 exports 16-bit TIFF.
+#[no_mangle]
+pub unsafe extern "C" fn pg_export_healed(
+    body_ptr: *const u8,
+    body_len: usize,
+    rcp_ptr: *const u8,
+    rcp_len: usize,
+    quality: u32,
+) -> i32 {
+    let Ok((body, recipe)) = read_inputs(body_ptr, body_len, rcp_ptr, rcp_len) else {
+        return -1;
+    };
+    let Ok((img_bytes, blob)) = split_healed_body(body) else {
+        return -4;
+    };
+    let Ok(patches) = parse_heal_patches(blob) else {
+        return -5;
+    };
+    let Ok(img) = decode_image_bytes(img_bytes) else {
+        return -2;
+    };
+    let healed = apply_heal_patches(&img, &patches);
+    let out = if quality == 0 {
+        export_tiff16(&healed, &recipe)
+    } else {
+        export_jpeg(&healed, &recipe, quality.min(100) as u8)
+    };
+    match out {
+        Ok(bytes) => store_output(bytes) as i32,
+        Err(_) => -3,
+    }
 }

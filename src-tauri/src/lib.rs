@@ -2,6 +2,7 @@ mod hot_folder;
 mod midi;
 
 use photogenix_engine::{
+    apply_heal_patches, parse_heal_patches, split_healed_body,
     compute_histogram, decode_image_bytes, decode_image_bytes_for_preview, downscale_linear16,
     export_jpeg, export_tiff16, render_rgba8, render_rgba8_and_histogram, render_rgba8_with_dims,
     EditRecipe, HistogramData, LinearImage16, LocalAiBackend, LocalAiStatus, NoopLocalAiBackend,
@@ -255,8 +256,12 @@ fn engine_decode_preview_jpeg(req: Request<'_>) -> Result<Response, String> {
     let (bytes, recipe) = parse_binary_engine_request(&req)?;
     let ext = header_str(&req, "x-photogenix-ext");
     let max_edge = header_max_edge(&req, 1600);
-    let (img, orig_w, orig_h) = decode_desktop_image_bytes(bytes, ext, Some(max_edge))?;
-    let jpeg = export_jpeg(&img, &recipe, 92).map_err(|e| e.to_string())?;
+    // Max edge 0 asks for the full-size decode that export uses (raw files: full demosaic, not half size), so
+    // blemish patches made on it line up with the export.
+    let limit = (max_edge > 0).then_some(max_edge);
+    let (img, orig_w, orig_h) = decode_desktop_image_bytes(bytes, ext, limit)?;
+    let quality = header_str(&req, "x-photogenix-quality").and_then(|s| s.parse::<u8>().ok()).unwrap_or(92);
+    let jpeg = export_jpeg(&img, &recipe, quality).map_err(|e| e.to_string())?;
     let mut framed = Vec::with_capacity(8 + jpeg.len());
     framed.extend_from_slice(&orig_w.to_le_bytes());
     framed.extend_from_slice(&orig_h.to_le_bytes());
@@ -407,6 +412,27 @@ fn engine_export_tiff16(req: Request<'_>) -> Result<Response, String> {
     let ext = header_str(&req, "x-photogenix-ext");
     let (img, _, _) = decode_desktop_image_bytes(bytes, ext, None)?;
     let encoded = export_tiff16(&img, &recipe).map_err(|e| e.to_string())?;
+    Ok(Response::new(encoded))
+}
+
+/// Binary IPC: full-resolution export with healed blemish patches. Body: `[image length u32 LE][image][patches]`
+/// (see `photogenix_engine::heal_patch`); header `x-photogenix-format` is `jpeg` (default) or `tiff16`.
+#[tauri::command]
+fn engine_export_healed(req: Request<'_>) -> Result<Response, String> {
+    let (body, recipe) = parse_binary_engine_request(&req)?;
+    let (bytes, blob) = split_healed_body(body).map_err(|e| e.to_string())?;
+    let patches = parse_heal_patches(blob).map_err(|e| e.to_string())?;
+    let ext = header_str(&req, "x-photogenix-ext");
+    let (img, _, _) = decode_desktop_image_bytes(bytes, ext, None)?;
+    let healed = apply_heal_patches(&img, &patches);
+    let encoded = match header_str(&req, "x-photogenix-format") {
+        Some("tiff16") => export_tiff16(&healed, &recipe),
+        _ => {
+            let quality = header_str(&req, "x-photogenix-quality").and_then(|s| s.parse::<u8>().ok()).unwrap_or(92);
+            export_jpeg(&healed, &recipe, quality)
+        }
+    }
+    .map_err(|e| e.to_string())?;
     Ok(Response::new(encoded))
 }
 
@@ -626,6 +652,7 @@ pub fn run() {
             engine_compute_histogram,
             engine_export_jpeg,
             engine_export_tiff16,
+            engine_export_healed,
             engine_local_ai_status,
             save_recipe_to_disk,
             load_recipe_from_disk,
