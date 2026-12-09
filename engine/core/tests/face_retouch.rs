@@ -271,3 +271,32 @@ fn older_recipes_have_no_faces() {
     let v3: EditRecipe = serde_json::from_str(r#"{"schema_version":3}"#).unwrap();
     assert!(v3.faces.is_empty());
 }
+
+#[test]
+fn even_skin_tone_reduces_redness_without_changing_luminance() {
+    for tone in [0.08, 0.45] {
+        let src = image(128, |x, y| {
+            let texture = if (x * 128.0) as u32 % 2 == 0 { 0.95 } else { 1.05 };
+            let skin = if inside((x, y), (0.45, 0.52, 0.58, 0.65)) {
+                [1.65, 0.85, 0.70]
+            } else {
+                [1.20, 0.98, 0.70]
+            };
+            skin.map(|c| c * tone * texture)
+        });
+        let neutral = render_linear16(&src, &recipe(vec![face()]));
+        assert_eq!(neutral.pixels, src.pixels);
+        let even = FaceRetouch { skin_tone_even: 100.0, ..face() };
+        let out = render_linear16(&src, &recipe(vec![even]));
+        let normal = px(&src, 0.37, 0.59);
+        for x in [0.5, 0.51] {
+            let before = px(&src, x, 0.59);
+            let after = px(&out, x, 0.59);
+            let redness = |c: [f32; 3]| (c[0] - c[1]) / (c[0] + c[1] + c[2]);
+            assert!((redness(after) - redness(normal)).abs() < (redness(before) - redness(normal)).abs() * 0.25);
+            assert!((luma(before) - luma(after)).abs() < 2.0 / 65535.0);
+        }
+        assert_eq!(px(&out, 0.1, 0.59), px(&src, 0.1, 0.59));
+        assert_eq!(px(&out, 0.63, 0.41), px(&src, 0.63, 0.41));
+    }
+}
