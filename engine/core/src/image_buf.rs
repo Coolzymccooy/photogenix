@@ -463,6 +463,7 @@ fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec
     let w = geom.width as usize;
     let h = geom.height as usize;
 
+    let tools = crate::colour_tools::ColourTools::prepare(&rcp);
     let mut linear = Vec::with_capacity(w * h);
     for chunk in geom.pixels.as_chunks::<3>().0 {
         let rgb = [
@@ -470,7 +471,11 @@ fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec
             f32::from(chunk[1]) / 65535.0,
             f32::from(chunk[2]) / 65535.0,
         ];
-        linear.push(apply_recipe_linear_rgb(rgb, &rcp));
+        let base = apply_recipe_linear_rgb(rgb, &rcp);
+        linear.push(match &tools {
+            Some(t) => t.apply(base),
+            None => base,
+        });
     }
 
     apply_spatial_detail(&mut linear, w, h, &rcp);

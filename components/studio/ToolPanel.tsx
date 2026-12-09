@@ -22,6 +22,9 @@ import { Tool } from './Tool';
 import { SliderRow } from './controls';
 import { CopyApplyBody, CropBody, HistogramBody, PresetsBody, RotationButtons } from './toolBodies';
 import { CollectionsBody, FiltersBody, KeywordsBody, MetadataBody, ProjectsBody } from './libraryTools';
+import { AutoBody, BlackWhiteBody, ColourEditorBody, CurveBody } from './colourBodies';
+import type { AutoPart } from '../../services/colour/autoAdjust';
+import { neutralColourTools } from '../../services/variantManager';
 import { ExportMetadataBody, GridBody, HotFolderBody, ImportBody, NavigatorBody, SmartSearchBody, type R3Props } from './r3Bodies';
 
 const TAB_ICONS: Record<TabId, React.ComponentType<{ size?: number }>> = {
@@ -72,7 +75,21 @@ export interface ToolPanelProps {
   onExportXmp: () => void;
   r3: R3Props;
   generateTools: React.ReactNode;
+  onAutoAdjust: (parts: readonly AutoPart[]) => Promise<void>;
 }
+
+/** Tools whose settings are not slider params: what their reset button puts back. */
+const CUSTOM_RESETS: Partial<Record<string, () => Partial<EditRecipe>>> = {
+  'adjust.curve': () => {
+    const { curve_rgb, curve_red, curve_green, curve_blue } = neutralColourTools();
+    return { curve_rgb, curve_red, curve_green, curve_blue };
+  },
+  'adjust.colour-editor': () => {
+    const { hsl_hue, hsl_saturation, hsl_lightness } = neutralColourTools();
+    return { hsl_hue, hsl_saturation, hsl_lightness };
+  },
+  'adjust.black-white': () => ({ bw_enabled: false }),
+};
 
 export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
   const { tab, onTabChange, recipe, onChangeRecipe } = props;
@@ -92,13 +109,14 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
     });
   }, []);
 
-  const resetParams = (ids: readonly string[]) => {
-    const next = ids.reduce((r, id) => {
+  const resetTool = (t: ToolDef) => {
+    const next = (t.params ?? []).reduce((r, id) => {
       const def = getParam(id);
       return withParam(r, def, def.def);
     }, recipe);
-    onChangeRecipe(next, true);
+    onChangeRecipe({ ...next, ...CUSTOM_RESETS[t.id]?.() }, true);
   };
+  const canReset = (t: ToolDef) => (t.params?.length ?? 0) > 0 || CUSTOM_RESETS[t.id] !== undefined;
 
   const body = (t: ToolDef): React.ReactNode => {
     switch (t.kind) {
@@ -131,6 +149,14 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
           </>
         );
       }
+      case 'curve':
+        return <CurveBody recipe={recipe} histogram={props.histogram} onChange={onChangeRecipe} />;
+      case 'colour-editor':
+        return <ColourEditorBody recipe={recipe} onChange={onChangeRecipe} />;
+      case 'black-white':
+        return <BlackWhiteBody recipe={recipe} onChange={onChangeRecipe} />;
+      case 'auto':
+        return <AutoBody disabled={!props.currentItem} onAuto={props.onAutoAdjust} />;
       case 'histogram':
         return <HistogramBody histogram={props.histogram} captureInfo={props.captureInfo} />;
       case 'presets':
@@ -216,7 +242,7 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
             def={t}
             open={open.has(t.id)}
             onToggle={toggle}
-            onReset={t.params && t.params.length > 0 ? () => resetParams(t.params ?? []) : undefined}
+            onReset={canReset(t) ? () => resetTool(t) : undefined}
           >
             {body(t)}
           </Tool>

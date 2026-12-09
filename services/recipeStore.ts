@@ -20,36 +20,15 @@ export function createRecipeHistory(initial: EditRecipe = createDefaultRecipe())
   });
 }
 
+/** Field-by-field equality, including the curve points and colour editor bands. */
 export function recipesEqual(a: EditRecipe, b: EditRecipe): boolean {
-  return (
-    a.schema_version === b.schema_version &&
-    a.exposure_ev === b.exposure_ev &&
-    a.contrast === b.contrast &&
-    a.temperature_k === b.temperature_k &&
-    a.tint === b.tint &&
-    a.saturation === b.saturation &&
-    a.highlights === b.highlights &&
-    a.shadows === b.shadows &&
-    a.whites === b.whites &&
-    a.blacks === b.blacks &&
-    a.vibrance === b.vibrance &&
-    a.clarity === b.clarity &&
-    a.dehaze === b.dehaze &&
-    a.vignette === b.vignette &&
-    a.sharpen === b.sharpen &&
-    a.denoise === b.denoise &&
-    a.grain === b.grain &&
-    a.rotation_deg === b.rotation_deg &&
-    a.rotate_90_steps === b.rotate_90_steps &&
-    a.flip_h === b.flip_h &&
-    a.flip_v === b.flip_v &&
-    a.keystone_v === b.keystone_v &&
-    a.keystone_h === b.keystone_h &&
-    a.crop_x === b.crop_x &&
-    a.crop_y === b.crop_y &&
-    a.crop_w === b.crop_w &&
-    a.crop_h === b.crop_h
-  );
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof EditRecipe)[]);
+  return [...keys].every((k) => valuesEqual(a[k], b[k]));
+}
+
+function valuesEqual(x: unknown, y: unknown): boolean {
+  if (Array.isArray(x) && Array.isArray(y)) return x.length === y.length && x.every((v, i) => valuesEqual(v, y[i]));
+  return x === y;
 }
 
 export function pushRecipe(history: RecipeHistory, next: EditRecipe): RecipeHistory {

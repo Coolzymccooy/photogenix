@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(test, feature = "ts-export"))]
 use ts_rs::TS;
 
-pub const RECIPE_SCHEMA_VERSION: u32 = 2;
+pub const RECIPE_SCHEMA_VERSION: u32 = 3;
 
 fn default_schema_version() -> u32 {
     RECIPE_SCHEMA_VERSION
@@ -13,9 +13,17 @@ fn default_temp() -> f32 {
 fn default_one() -> f32 {
     1.0
 }
+fn default_255() -> f32 {
+    255.0
+}
+
+/// Colour editor bands, in hue order: red, orange, yellow, green, aqua, blue, purple, magenta.
+pub const HSL_BANDS: usize = 8;
+/// Most control points a curve keeps.
+pub const MAX_CURVE_POINTS: usize = 16;
 
 /// Non-destructive parametric edit recipe shared between Rust (native + WASM) and TypeScript.
-/// Schema v2 is backwards-compatible with v1 JSON payloads via serde defaults.
+/// Each schema version reads older JSON payloads through serde defaults (v3 added the Release 4 colour tools).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts-export"), derive(TS))]
 #[cfg_attr(
@@ -95,6 +103,67 @@ pub struct EditRecipe {
     pub crop_w: f32,
     #[serde(default = "default_one")]
     pub crop_h: f32,
+
+    // --- Levels (v3), in sRGB 0-255 units like Capture One ---
+    #[serde(default)]
+    pub levels_in_black: f32,
+    #[serde(default = "default_255")]
+    pub levels_in_white: f32,
+    /// Midtone gamma (0.1 to 9.99; 1.0 = neutral, above 1 brightens).
+    #[serde(default = "default_one")]
+    pub levels_gamma: f32,
+    #[serde(default)]
+    pub levels_out_black: f32,
+    #[serde(default = "default_255")]
+    pub levels_out_white: f32,
+
+    // --- Curve (v3): control points (input, output) in 0-1 display values; empty = straight ---
+    #[serde(default)]
+    pub curve_rgb: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub curve_red: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub curve_green: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub curve_blue: Vec<[f32; 2]>,
+
+    // --- Colour editor (v3): per band, -100 to +100 ---
+    #[serde(default)]
+    pub hsl_hue: [f32; HSL_BANDS],
+    #[serde(default)]
+    pub hsl_saturation: [f32; HSL_BANDS],
+    #[serde(default)]
+    pub hsl_lightness: [f32; HSL_BANDS],
+
+    // --- Colour balance (v3): hue in degrees, amount 0 to 100, per tonal range ---
+    #[serde(default)]
+    pub cb_shadow_hue: f32,
+    #[serde(default)]
+    pub cb_shadow_amount: f32,
+    #[serde(default)]
+    pub cb_mid_hue: f32,
+    #[serde(default)]
+    pub cb_mid_amount: f32,
+    #[serde(default)]
+    pub cb_highlight_hue: f32,
+    #[serde(default)]
+    pub cb_highlight_amount: f32,
+
+    // --- Black and white (v3): colour sensitivity, -100 to +100 ---
+    #[serde(default)]
+    pub bw_enabled: bool,
+    #[serde(default)]
+    pub bw_red: f32,
+    #[serde(default)]
+    pub bw_yellow: f32,
+    #[serde(default)]
+    pub bw_green: f32,
+    #[serde(default)]
+    pub bw_cyan: f32,
+    #[serde(default)]
+    pub bw_blue: f32,
+    #[serde(default)]
+    pub bw_magenta: f32,
 }
 
 impl Default for EditRecipe {
@@ -127,8 +196,78 @@ impl Default for EditRecipe {
             crop_y: 0.0,
             crop_w: 1.0,
             crop_h: 1.0,
+            levels_in_black: 0.0,
+            levels_in_white: 255.0,
+            levels_gamma: 1.0,
+            levels_out_black: 0.0,
+            levels_out_white: 255.0,
+            curve_rgb: Vec::new(),
+            curve_red: Vec::new(),
+            curve_green: Vec::new(),
+            curve_blue: Vec::new(),
+            hsl_hue: [0.0; HSL_BANDS],
+            hsl_saturation: [0.0; HSL_BANDS],
+            hsl_lightness: [0.0; HSL_BANDS],
+            cb_shadow_hue: 0.0,
+            cb_shadow_amount: 0.0,
+            cb_mid_hue: 0.0,
+            cb_mid_amount: 0.0,
+            cb_highlight_hue: 0.0,
+            cb_highlight_amount: 0.0,
+            bw_enabled: false,
+            bw_red: 0.0,
+            bw_yellow: 0.0,
+            bw_green: 0.0,
+            bw_cyan: 0.0,
+            bw_blue: 0.0,
+            bw_magenta: 0.0,
         }
     }
+}
+
+fn clamp_finite(v: f32, min: f32, max: f32, fallback: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(min, max)
+    } else {
+        fallback
+    }
+}
+
+fn wrap_hue(v: f32) -> f32 {
+    if v.is_finite() {
+        v.rem_euclid(360.0)
+    } else {
+        0.0
+    }
+}
+
+/// Sorted by input, inside 0-1, finite, at most `MAX_CURVE_POINTS`, inputs at least 0.01 apart.
+pub fn sanitize_curve(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let mut pts: Vec<[f32; 2]> = points
+        .iter()
+        .filter(|p| p[0].is_finite())
+        .map(|p| [p[0].clamp(0.0, 1.0), clamp_finite(p[1], 0.0, 1.0, p[0].clamp(0.0, 1.0))])
+        .collect();
+    pts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut out: Vec<[f32; 2]> = Vec::with_capacity(pts.len());
+    for p in pts {
+        match out.last() {
+            Some(last) if p[0] - last[0] < 0.01 => {}
+            _ => out.push(p),
+        }
+    }
+    if out.len() > MAX_CURVE_POINTS {
+        // Keep both ends and an even spread between them.
+        let n = out.len();
+        out = (0..MAX_CURVE_POINTS)
+            .map(|i| out[i * (n - 1) / (MAX_CURVE_POINTS - 1)])
+            .collect();
+    }
+    out
+}
+
+fn clamp_bands(v: &[f32; HSL_BANDS]) -> [f32; HSL_BANDS] {
+    v.map(|x| clamp_finite(x, -100.0, 100.0, 0.0))
 }
 
 impl EditRecipe {
@@ -173,6 +312,34 @@ impl EditRecipe {
             crop_y: cy,
             crop_w: cw,
             crop_h: ch,
+            levels_in_black: clamp_finite(self.levels_in_black, 0.0, 253.0, 0.0),
+            levels_in_white: {
+                let black = clamp_finite(self.levels_in_black, 0.0, 253.0, 0.0);
+                clamp_finite(self.levels_in_white, black + 2.0, 255.0, 255.0).max(black + 2.0)
+            },
+            levels_gamma: clamp_finite(self.levels_gamma, 0.1, 9.99, 1.0),
+            levels_out_black: clamp_finite(self.levels_out_black, 0.0, 255.0, 0.0),
+            levels_out_white: clamp_finite(self.levels_out_white, 0.0, 255.0, 255.0),
+            curve_rgb: sanitize_curve(&self.curve_rgb),
+            curve_red: sanitize_curve(&self.curve_red),
+            curve_green: sanitize_curve(&self.curve_green),
+            curve_blue: sanitize_curve(&self.curve_blue),
+            hsl_hue: clamp_bands(&self.hsl_hue),
+            hsl_saturation: clamp_bands(&self.hsl_saturation),
+            hsl_lightness: clamp_bands(&self.hsl_lightness),
+            cb_shadow_hue: wrap_hue(self.cb_shadow_hue),
+            cb_shadow_amount: clamp_finite(self.cb_shadow_amount, 0.0, 100.0, 0.0),
+            cb_mid_hue: wrap_hue(self.cb_mid_hue),
+            cb_mid_amount: clamp_finite(self.cb_mid_amount, 0.0, 100.0, 0.0),
+            cb_highlight_hue: wrap_hue(self.cb_highlight_hue),
+            cb_highlight_amount: clamp_finite(self.cb_highlight_amount, 0.0, 100.0, 0.0),
+            bw_enabled: self.bw_enabled,
+            bw_red: clamp_finite(self.bw_red, -100.0, 100.0, 0.0),
+            bw_yellow: clamp_finite(self.bw_yellow, -100.0, 100.0, 0.0),
+            bw_green: clamp_finite(self.bw_green, -100.0, 100.0, 0.0),
+            bw_cyan: clamp_finite(self.bw_cyan, -100.0, 100.0, 0.0),
+            bw_blue: clamp_finite(self.bw_blue, -100.0, 100.0, 0.0),
+            bw_magenta: clamp_finite(self.bw_magenta, -100.0, 100.0, 0.0),
         }
     }
 

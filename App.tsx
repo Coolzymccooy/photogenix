@@ -82,6 +82,7 @@ import {
 } from './services/engineClient';
 import { rgbaToObjectUrl, urlToPreviewData, type PreviewSourceData } from './services/previewRenderer';
 import { sanitizeRecipe } from './services/webglPreview';
+import { autoAdjust, autoBaseRecipe, type AutoPart } from './services/colour/autoAdjust';
 import type { EditRecipe } from './services/generated/EditRecipe';
 import type { HistogramData } from './services/generated/HistogramData';
 
@@ -430,6 +431,27 @@ const App: React.FC = () => {
     if (!hasVariants) return currentItem.processedUrl || currentItem.originalUrl;
     return resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl).url;
   }, [currentItem]);
+
+  /** Auto adjust: measure the preview with the chosen parts reset, then apply what the histogram calls for. */
+  const handleAutoAdjust = useCallback(
+    async (parts: readonly AutoPart[]) => {
+      if (!activeBaseUrlForDevelop) return;
+      try {
+        let cached = previewBytesCacheRef.current.get(activeBaseUrlForDevelop);
+        if (!cached) {
+          cached = await urlToPreviewData(activeBaseUrlForDevelop, 1024);
+          previewBytesCacheRef.current.set(activeBaseUrlForDevelop, cached);
+        }
+        const measured = await renderPreviewAndHistogramUnified(cached.bytes, autoBaseRecipe(currentRecipe, parts));
+        updateCurrentRecipe({ ...currentRecipe, ...autoAdjust(measured.histogram, parts) }, true);
+        announceValue('Auto adjust', 'applied');
+      } catch (err) {
+        console.error('[photogenix] auto adjust failed', err);
+        announceValue('Auto adjust', 'failed');
+      }
+    },
+    [activeBaseUrlForDevelop, currentRecipe, updateCurrentRecipe],
+  );
 
   const revokeCurrentPreview = useCallback(() => {
     if (lastPreviewUrlRef.current) {
@@ -1474,6 +1496,7 @@ const App: React.FC = () => {
             onExportXmp={() => void handleExportXmp()}
             r3={r3Props}
             generateTools={generateTools}
+            onAutoAdjust={handleAutoAdjust}
           />
         )}
         <main className="pg-main flex flex-col flex-1 relative" aria-label="Photo">

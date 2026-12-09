@@ -20,7 +20,7 @@ export interface ImageVariant {
 
 export function createDefaultRecipe(): EditRecipe {
   return {
-    schema_version: 2,
+    schema_version: 3,
     exposure_ev: 0,
     contrast: 0,
     temperature_k: 5500,
@@ -47,8 +47,43 @@ export function createDefaultRecipe(): EditRecipe {
     crop_y: 0,
     crop_w: 1,
     crop_h: 1,
+    ...neutralColourTools(),
   };
 }
+
+const zeroBands = (): EditRecipe['hsl_hue'] => [0, 0, 0, 0, 0, 0, 0, 0];
+
+/**
+ * Release 4 colour tools at their neutral settings (Levels, Curve, Colour editor, Colour balance, Black and white).
+ * A function, so every recipe gets its own arrays.
+ */
+export const neutralColourTools = () => ({
+  levels_in_black: 0,
+  levels_in_white: 255,
+  levels_gamma: 1,
+  levels_out_black: 0,
+  levels_out_white: 255,
+  curve_rgb: [] as [number, number][],
+  curve_red: [] as [number, number][],
+  curve_green: [] as [number, number][],
+  curve_blue: [] as [number, number][],
+  hsl_hue: zeroBands(),
+  hsl_saturation: zeroBands(),
+  hsl_lightness: zeroBands(),
+  cb_shadow_hue: 0,
+  cb_shadow_amount: 0,
+  cb_mid_hue: 0,
+  cb_mid_amount: 0,
+  cb_highlight_hue: 0,
+  cb_highlight_amount: 0,
+  bw_enabled: false,
+  bw_red: 0,
+  bw_yellow: 0,
+  bw_green: 0,
+  bw_cyan: 0,
+  bw_blue: 0,
+  bw_magenta: 0,
+});
 
 export function createBaseVariant(originalUrl: string, createdAt = Date.now()): ImageVariant {
   return Object.freeze({

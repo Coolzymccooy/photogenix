@@ -178,3 +178,15 @@
 .pg-info { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--pg-text-3); cursor: help; border-radius: 2px; }
 .pg-info:hover { color: var(--pg-text-2); }
 .pg-info:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: -2px; }
+
+/* Release 4 colour tools: curve editor and colour editor bands */
+.pg-curve { display: block; width: 100%; max-width: 240px; margin: 0 auto; aspect-ratio: 1; background: var(--pg-sunken); border: 1px solid var(--pg-hairline); border-radius: 2px; touch-action: none; cursor: crosshair; }
+.pg-curve-point { fill: var(--pg-pane); stroke: var(--pg-text); stroke-width: 1.5; cursor: grab; }
+.pg-curve-point.is-active { fill: var(--pg-accent-line); }
+.pg-curve-point:focus-visible { outline: none; stroke: var(--pg-accent-line); stroke-width: 3; }
+.pg-bands { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.pg-band { height: 24px; display: grid; place-items: center; border-radius: 2px; border: 1px solid transparent; background: var(--pg-sunken); }
+.pg-band.is-active { border-color: var(--pg-accent-line); background: var(--pg-elevated); }
+.pg-band:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: 1px; }
+.pg-band-swatch { width: 12px; height: 12px; border-radius: 50%; }
+.pg-band.is-edited .pg-band-swatch { box-shadow: 0 0 0 2px var(--pg-pane), 0 0 0 3px var(--pg-text-2); }

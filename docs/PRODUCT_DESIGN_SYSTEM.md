@@ -79,6 +79,7 @@ Not references: neon AI generators, purple/indigo dashboards, frosted-glass HUDs
 - **Amber (`warn`)** means caution/attention needed (soft focus, highlight clip warning, unapplied natural-language draft).
 - **Red (`danger` / `danger-text`)** means failed check or destructive action (likeness drift, closed eyes, blown exposure, delete confirmation).
 - **Photographer colour tags** (Red, Orange, Yellow, Green, Blue, Purple) appear only as 8 px dots on library/cull photo items as user-assigned metadata, never as UI chrome.
+- **Colour range swatches** reuse the tag colours (plus `--pg-tag-aqua: #45B5B0`) as 12 px dots naming the colour editor's eight ranges, and the red, green and blue tags colour the per-channel curve line. They describe image colour, so they are data, not chrome.
 - **Glows:** zero in the entire product. One permitted exception reserved for Release 6: a subtle pulse dot when a tethered camera is actively transferring a live capture.
 
 ### 4.4 Measured WCAG 2.2 AA contrast ratios

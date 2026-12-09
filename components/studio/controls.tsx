@@ -3,7 +3,7 @@
  * Rows are 24 px: tight like Capture One, still a 24 px target (WCAG 2.2 target size).
  */
 import React, { useEffect, useRef, useState } from 'react';
-import type { ParamDef } from '../../services/controls/paramRegistry';
+import type { ScaleDef } from '../../services/controls/paramRegistry';
 import { clampToParam, formatParam } from '../../services/controls/paramRegistry';
 
 interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label'> {
@@ -61,7 +61,7 @@ export const ValueOverlay: React.FC = () => {
 /* ---------- slider row ---------- */
 
 interface SliderRowProps {
-  def: ParamDef;
+  def: ScaleDef;
   /** Tool name, so the value field's accessible name is unique ("Dehaze amount value"). */
   context?: string;
   value: number;

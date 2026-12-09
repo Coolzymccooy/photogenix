@@ -36,6 +36,10 @@ export type ToolKind =
   | 'navigator'
   | 'export-metadata'
   | 'smart-search'
+  | 'curve'
+  | 'colour-editor'
+  | 'black-white'
+  | 'auto'
   | 'planned';
 
 export interface ToolDef {
@@ -139,15 +143,41 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
     'adjust.hdr.white',
     'adjust.hdr.black',
   ]),
-  planned('adjust', 'levels', 'Levels', 4),
-  planned('adjust', 'curve', 'Curve', 4),
-  planned('adjust', 'colour-editor', 'Colour editor', 4),
-  planned('adjust', 'colour-balance', 'Colour balance', 4),
-  planned('adjust', 'black-white', 'Black and white', 4),
+  sliders('adjust', 'levels', 'Levels', [
+    'adjust.levels.in_black',
+    'adjust.levels.gamma',
+    'adjust.levels.in_white',
+    'adjust.levels.out_black',
+    'adjust.levels.out_white',
+  ]),
+  { id: 'adjust.curve', tab: 'adjust', label: 'Curve', kind: 'curve' },
+  { id: 'adjust.colour-editor', tab: 'adjust', label: 'Colour editor', kind: 'colour-editor' },
+  sliders('adjust', 'colour-balance', 'Colour balance', [
+    'adjust.colour_balance.shadow_hue',
+    'adjust.colour_balance.shadow_amount',
+    'adjust.colour_balance.mid_hue',
+    'adjust.colour_balance.mid_amount',
+    'adjust.colour_balance.highlight_hue',
+    'adjust.colour_balance.highlight_amount',
+  ]),
+  {
+    id: 'adjust.black-white',
+    tab: 'adjust',
+    label: 'Black and white',
+    kind: 'black-white',
+    params: [
+      'adjust.black_white.red',
+      'adjust.black_white.yellow',
+      'adjust.black_white.green',
+      'adjust.black_white.cyan',
+      'adjust.black_white.blue',
+      'adjust.black_white.magenta',
+    ],
+  },
   sliders('adjust', 'clarity', 'Clarity', ['adjust.clarity.clarity']),
   sliders('adjust', 'dehaze', 'Dehaze', ['adjust.dehaze.amount']),
   sliders('adjust', 'vignetting', 'Vignetting', ['adjust.vignetting.amount']),
-  planned('adjust', 'auto', 'Auto adjust', 4),
+  { id: 'adjust.auto', tab: 'adjust', label: 'Auto adjust', kind: 'auto' },
 
   // Retouch
   planned('retouch', 'people', 'People', 5),

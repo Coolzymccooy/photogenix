@@ -9,7 +9,8 @@ export type NumericRecipeKey = {
   [K in keyof EditRecipe]: EditRecipe[K] extends number ? K : never;
 }[keyof EditRecipe];
 
-export type ParamUnit = 'K' | 'EV' | '°' | '';
+/** `hue` shows whole degrees 0-359; `ratio` shows two decimals (levels midtone). */
+export type ParamUnit = 'K' | 'EV' | '°' | 'hue' | 'ratio' | '';
 
 export interface ParamDef {
   readonly id: string;
@@ -22,6 +23,9 @@ export interface ParamDef {
   readonly def: number;
   readonly unit: ParamUnit;
 }
+
+/** A slider scale without a recipe key, for controls whose value lives inside an array (colour editor bands). */
+export type ScaleDef = Omit<ParamDef, 'key'>;
 
 const p = (
   id: string,
@@ -46,6 +50,23 @@ export const PARAMS: readonly ParamDef[] = Object.freeze([
   p('adjust.hdr.shadow', 'shadows', 'Shadow', -100, 100, 1, 0),
   p('adjust.hdr.white', 'whites', 'White', -100, 100, 1, 0),
   p('adjust.hdr.black', 'blacks', 'Black', -100, 100, 1, 0),
+  p('adjust.levels.in_black', 'levels_in_black', 'Input black', 0, 253, 1, 0),
+  p('adjust.levels.gamma', 'levels_gamma', 'Midtone', 0.1, 9.99, 0.05, 1, 'ratio', 0.01),
+  p('adjust.levels.in_white', 'levels_in_white', 'Input white', 2, 255, 1, 255),
+  p('adjust.levels.out_black', 'levels_out_black', 'Output black', 0, 255, 1, 0),
+  p('adjust.levels.out_white', 'levels_out_white', 'Output white', 0, 255, 1, 255),
+  p('adjust.colour_balance.shadow_hue', 'cb_shadow_hue', 'Shadow hue', 0, 359, 1, 0, 'hue'),
+  p('adjust.colour_balance.shadow_amount', 'cb_shadow_amount', 'Shadow amount', 0, 100, 1, 0),
+  p('adjust.colour_balance.mid_hue', 'cb_mid_hue', 'Midtone hue', 0, 359, 1, 0, 'hue'),
+  p('adjust.colour_balance.mid_amount', 'cb_mid_amount', 'Midtone amount', 0, 100, 1, 0),
+  p('adjust.colour_balance.highlight_hue', 'cb_highlight_hue', 'Highlight hue', 0, 359, 1, 0, 'hue'),
+  p('adjust.colour_balance.highlight_amount', 'cb_highlight_amount', 'Highlight amount', 0, 100, 1, 0),
+  p('adjust.black_white.red', 'bw_red', 'Red', -100, 100, 1, 0),
+  p('adjust.black_white.yellow', 'bw_yellow', 'Yellow', -100, 100, 1, 0),
+  p('adjust.black_white.green', 'bw_green', 'Green', -100, 100, 1, 0),
+  p('adjust.black_white.cyan', 'bw_cyan', 'Cyan', -100, 100, 1, 0),
+  p('adjust.black_white.blue', 'bw_blue', 'Blue', -100, 100, 1, 0),
+  p('adjust.black_white.magenta', 'bw_magenta', 'Magenta', -100, 100, 1, 0),
   p('adjust.clarity.clarity', 'clarity', 'Clarity', -100, 100, 1, 0),
   p('adjust.dehaze.amount', 'dehaze', 'Amount', -100, 100, 1, 0),
   p('adjust.vignetting.amount', 'vignette', 'Amount', -100, 100, 1, 0),
@@ -69,7 +90,7 @@ export function hasParam(id: string): boolean {
   return BY_ID.has(id);
 }
 
-export function clampToParam(def: ParamDef, value: number): number {
+export function clampToParam(def: ScaleDef, value: number): number {
   if (!Number.isFinite(value)) return def.def;
   const clamped = Math.min(def.max, Math.max(def.min, value));
   const decimals = Math.max(0, -Math.floor(Math.log10(def.fine)));
@@ -97,10 +118,12 @@ export function normalizedValue(recipe: EditRecipe, def: ParamDef): number {
   return (recipe[def.key] - def.min) / (def.max - def.min);
 }
 
-export function formatParam(def: ParamDef, value: number): string {
+export function formatParam(def: ScaleDef, value: number): string {
   const sign = def.min < 0 && value > 0 ? '+' : '';
   if (def.unit === 'K') return `${Math.round(value)}`;
   if (def.unit === 'EV') return `${sign}${value.toFixed(2)}`;
   if (def.unit === '°') return `${sign}${value.toFixed(1)}`;
+  if (def.unit === 'hue') return `${Math.round(value)}°`;
+  if (def.unit === 'ratio') return value.toFixed(2);
   return `${sign}${Math.round(value)}`;
 }

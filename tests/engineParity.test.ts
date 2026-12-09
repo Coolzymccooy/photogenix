@@ -12,7 +12,7 @@ const NATIVE_CLI = path.join(root, 'target/debug/engine_parity_cli');
 const SAMPLE_IMG = path.join(root, 'design/prototype/assets/portrait-glasses.jpg');
 
 const TEST_RECIPE: EditRecipe = {
-  schema_version: 2,
+  schema_version: 3,
   exposure_ev: 0.45,
   contrast: 18,
   temperature_k: 6400,
@@ -39,6 +39,32 @@ const TEST_RECIPE: EditRecipe = {
   crop_y: 0.05,
   crop_w: 0.9,
   crop_h: 0.9,
+  // Release 4 colour tools, all active, so native and WASM must agree on them too.
+  levels_in_black: 6,
+  levels_in_white: 248,
+  levels_gamma: 1.1,
+  levels_out_black: 4,
+  levels_out_white: 252,
+  curve_rgb: [[0, 0], [0.25, 0.22], [0.75, 0.8], [1, 1]],
+  curve_red: [[0, 0.02], [1, 1]],
+  curve_green: [],
+  curve_blue: [[0, 0], [0.5, 0.48], [1, 1]],
+  hsl_hue: [0, -20, 0, 15, 0, 0, 0, 0],
+  hsl_saturation: [0, -10, 0, -30, 0, 20, 0, 0],
+  hsl_lightness: [0, 10, 0, 0, 0, -25, 0, 0],
+  cb_shadow_hue: 200,
+  cb_shadow_amount: 20,
+  cb_mid_hue: 0,
+  cb_mid_amount: 0,
+  cb_highlight_hue: 40,
+  cb_highlight_amount: 15,
+  bw_enabled: false,
+  bw_red: 0,
+  bw_yellow: 0,
+  bw_green: 0,
+  bw_cyan: 0,
+  bw_blue: 0,
+  bw_magenta: 0,
 };
 
 describe('Native Rust vs WASM engine parity', () => {

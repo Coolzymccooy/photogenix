@@ -81,6 +81,8 @@ const GROUPS: readonly { id: AdjustmentGroupId; label: string }[] = [
   { id: 'exposure', label: 'Exposure' },
   { id: 'hdr', label: 'HDR' },
   { id: 'colour', label: 'Colour' },
+  { id: 'levels-curve', label: 'Levels and curve' },
+  { id: 'colour-tools', label: 'Colour editor' },
   { id: 'detail', label: 'Detail' },
   { id: 'geometry', label: 'Geometry' },
 ];
@@ -93,7 +95,7 @@ interface CopyApplyProps {
 }
 
 export const CopyApplyBody: React.FC<CopyApplyProps> = ({ hasCopied, selectedCount, onCopy, onApply }) => {
-  const [groups, setGroups] = useState<readonly AdjustmentGroupId[]>(['wb', 'exposure', 'hdr', 'colour', 'detail']);
+  const [groups, setGroups] = useState<readonly AdjustmentGroupId[]>(['wb', 'exposure', 'hdr', 'colour', 'levels-curve', 'colour-tools', 'detail']);
   const toggle = (g: AdjustmentGroupId) => setGroups((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
   return (
     <div className="space-y-1">

@@ -111,7 +111,7 @@ export function sanitizeRecipe(recipe: Partial<EditRecipe>): EditRecipe {
   const rawSteps = recipe.rotate_90_steps ?? 0;
   const steps = Number.isFinite(rawSteps) ? Math.trunc(rawSteps) : 0;
   return {
-    schema_version: 2,
+    schema_version: 3,
     exposure_ev: clampFinite(recipe.exposure_ev ?? 0, -5, 5, 0),
     contrast: clampFinite(recipe.contrast ?? 0, -100, 100, 0),
     temperature_k: clampFinite(recipe.temperature_k ?? 5500, 2000, 12000, 5500),
@@ -138,6 +138,65 @@ export function sanitizeRecipe(recipe: Partial<EditRecipe>): EditRecipe {
     crop_y: cy,
     crop_w: cw,
     crop_h: ch,
+    ...sanitizeColourTools(recipe),
+  };
+}
+
+const MAX_CURVE_POINTS = 16;
+
+/** Mirrors Rust `sanitize_curve`: finite, inside 0-1, sorted, inputs at least 0.01 apart, at most 16 points. */
+export function sanitizeCurve(points: readonly (readonly number[])[] | undefined): [number, number][] {
+  const pts = (points ?? [])
+    .filter((p) => Number.isFinite(p[0]))
+    .map((p): [number, number] => {
+      const x = clamp(p[0], 0, 1);
+      return [x, clampFinite(p[1], 0, 1, x)];
+    })
+    .sort((a, b) => a[0] - b[0]);
+  const out = pts.reduce<[number, number][]>((acc, p) => {
+    const last = acc[acc.length - 1];
+    return last && p[0] - last[0] < 0.01 ? acc : [...acc, p];
+  }, []);
+  if (out.length <= MAX_CURVE_POINTS) return out;
+  const n = out.length;
+  return Array.from({ length: MAX_CURVE_POINTS }, (_, i) => out[Math.floor((i * (n - 1)) / (MAX_CURVE_POINTS - 1))]);
+}
+
+type Bands = EditRecipe['hsl_hue'];
+const bands = (v: readonly number[] | undefined): Bands =>
+  Array.from({ length: 8 }, (_, i) => clampFinite(v?.[i] ?? 0, -100, 100, 0)) as Bands;
+const wrapHue = (v: number | undefined) => (Number.isFinite(v) ? (((v as number) % 360) + 360) % 360 : 0);
+const sens = (v: number | undefined) => clampFinite(v ?? 0, -100, 100, 0);
+
+/** Mirrors Rust `EditRecipe::sanitized()` for the Release 4 colour tools. */
+function sanitizeColourTools(r: Partial<EditRecipe>) {
+  const inBlack = clampFinite(r.levels_in_black ?? 0, 0, 253, 0);
+  return {
+    levels_in_black: inBlack,
+    levels_in_white: Math.max(inBlack + 2, clampFinite(r.levels_in_white ?? 255, inBlack + 2, 255, 255)),
+    levels_gamma: clampFinite(r.levels_gamma ?? 1, 0.1, 9.99, 1),
+    levels_out_black: clampFinite(r.levels_out_black ?? 0, 0, 255, 0),
+    levels_out_white: clampFinite(r.levels_out_white ?? 255, 0, 255, 255),
+    curve_rgb: sanitizeCurve(r.curve_rgb),
+    curve_red: sanitizeCurve(r.curve_red),
+    curve_green: sanitizeCurve(r.curve_green),
+    curve_blue: sanitizeCurve(r.curve_blue),
+    hsl_hue: bands(r.hsl_hue),
+    hsl_saturation: bands(r.hsl_saturation),
+    hsl_lightness: bands(r.hsl_lightness),
+    cb_shadow_hue: wrapHue(r.cb_shadow_hue),
+    cb_shadow_amount: clampFinite(r.cb_shadow_amount ?? 0, 0, 100, 0),
+    cb_mid_hue: wrapHue(r.cb_mid_hue),
+    cb_mid_amount: clampFinite(r.cb_mid_amount ?? 0, 0, 100, 0),
+    cb_highlight_hue: wrapHue(r.cb_highlight_hue),
+    cb_highlight_amount: clampFinite(r.cb_highlight_amount ?? 0, 0, 100, 0),
+    bw_enabled: Boolean(r.bw_enabled),
+    bw_red: sens(r.bw_red),
+    bw_yellow: sens(r.bw_yellow),
+    bw_green: sens(r.bw_green),
+    bw_cyan: sens(r.bw_cyan),
+    bw_blue: sens(r.bw_blue),
+    bw_magenta: sens(r.bw_magenta),
   };
 }
 

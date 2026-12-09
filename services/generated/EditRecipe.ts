@@ -2,7 +2,7 @@
 
 /**
  * Non-destructive parametric edit recipe shared between Rust (native + WASM) and TypeScript.
- * Schema v2 is backwards-compatible with v1 JSON payloads via serde defaults.
+ * Each schema version reads older JSON payloads through serde defaults (v3 added the Release 4 colour tools).
  */
 export type EditRecipe = { schema_version: number, 
 /**
@@ -44,4 +44,8 @@ keystone_h: number,
 /**
  * Normalized crop box (0.0 to 1.0).
  */
-crop_x: number, crop_y: number, crop_w: number, crop_h: number, };
+crop_x: number, crop_y: number, crop_w: number, crop_h: number, levels_in_black: number, levels_in_white: number, 
+/**
+ * Midtone gamma (0.1 to 9.99; 1.0 = neutral, above 1 brightens).
+ */
+levels_gamma: number, levels_out_black: number, levels_out_white: number, curve_rgb: Array<[number, number]>, curve_red: Array<[number, number]>, curve_green: Array<[number, number]>, curve_blue: Array<[number, number]>, hsl_hue: [number, number, number, number, number, number, number, number], hsl_saturation: [number, number, number, number, number, number, number, number], hsl_lightness: [number, number, number, number, number, number, number, number], cb_shadow_hue: number, cb_shadow_amount: number, cb_mid_hue: number, cb_mid_amount: number, cb_highlight_hue: number, cb_highlight_amount: number, bw_enabled: boolean, bw_red: number, bw_yellow: number, bw_green: number, bw_cyan: number, bw_blue: number, bw_magenta: number, };

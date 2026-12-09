@@ -73,13 +73,42 @@ export const DEVELOP_PRESETS: readonly DevelopPreset[] = Object.freeze([
   },
 ]);
 
-export type AdjustmentGroupId = 'wb' | 'exposure' | 'hdr' | 'colour' | 'detail' | 'geometry';
+export type AdjustmentGroupId = 'wb' | 'exposure' | 'hdr' | 'colour' | 'levels-curve' | 'colour-tools' | 'detail' | 'geometry';
 
 export const ADJUSTMENT_GROUP_KEYS: Record<AdjustmentGroupId, readonly (keyof EditRecipe)[]> = {
   wb: ['temperature_k', 'tint'],
   exposure: ['exposure_ev', 'contrast'],
   hdr: ['highlights', 'shadows', 'whites', 'blacks'],
   colour: ['saturation', 'vibrance'],
+  'levels-curve': [
+    'levels_in_black',
+    'levels_in_white',
+    'levels_gamma',
+    'levels_out_black',
+    'levels_out_white',
+    'curve_rgb',
+    'curve_red',
+    'curve_green',
+    'curve_blue',
+  ],
+  'colour-tools': [
+    'hsl_hue',
+    'hsl_saturation',
+    'hsl_lightness',
+    'cb_shadow_hue',
+    'cb_shadow_amount',
+    'cb_mid_hue',
+    'cb_mid_amount',
+    'cb_highlight_hue',
+    'cb_highlight_amount',
+    'bw_enabled',
+    'bw_red',
+    'bw_yellow',
+    'bw_green',
+    'bw_cyan',
+    'bw_blue',
+    'bw_magenta',
+  ],
   detail: ['clarity', 'dehaze', 'sharpen', 'denoise', 'vignette', 'grain'],
   geometry: ['rotation_deg', 'rotate_90_steps', 'flip_h', 'flip_v', 'keystone_v', 'keystone_h', 'crop_x', 'crop_y', 'crop_w', 'crop_h'],
 };

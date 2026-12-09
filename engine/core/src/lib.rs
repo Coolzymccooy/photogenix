@@ -1,4 +1,5 @@
 pub mod color;
+pub mod colour_tools;
 pub mod image_buf;
 pub mod local_ai;
 pub mod recipe;
@@ -10,7 +11,8 @@ pub use image_buf::{
     render_rgba8_and_histogram, render_rgba8_with_dims, EngineError, LinearImage16,
 };
 pub use local_ai::{LocalAiBackend, LocalAiCapability, LocalAiStatus, NoopLocalAiBackend};
-pub use recipe::{EditRecipe, ExportFormat, HistogramData, ImageInfo, RECIPE_SCHEMA_VERSION};
+pub use colour_tools::ColourTools;
+pub use recipe::{EditRecipe, ExportFormat, HistogramData, ImageInfo, HSL_BANDS, MAX_CURVE_POINTS, RECIPE_SCHEMA_VERSION};
 
 #[cfg(test)]
 mod tests {
