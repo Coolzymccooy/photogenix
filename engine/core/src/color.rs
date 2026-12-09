@@ -1,5 +1,20 @@
 use crate::recipe::EditRecipe;
 
+/// RAW-only luminance curve with a mild toe, brighter midtones and a soft white shoulder.
+pub(crate) fn apply_raw_base_curve(src: &crate::image_buf::LinearImage16) -> crate::image_buf::LinearImage16 {
+    let mut image = src.clone();
+    for rgb in image.pixels.as_chunks_mut::<3>().0 {
+        *rgb = raw_base_curve(rgb.map(|channel| f32::from(channel) / 65535.0)).map(linear_f32_to_u16);
+    }
+    image
+}
+
+fn raw_base_curve(rgb: [f32; 3]) -> [f32; 3] {
+    let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    let gain = 1.0 + 1.05 * (1.0 - luma) * (luma - 0.08);
+    rgb.map(|channel| (gain * (luma + 1.04 * (channel - luma))).clamp(0.0, 1.0))
+}
+
 /// Exact IEC 61966-2-1 sRGB [0, 1] -> linear [0, 1] transfer function.
 /// Uses pure-Rust `libm::powf` so native and WASM targets produce bit-identical 16-bit outputs.
 #[inline]

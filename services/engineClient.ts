@@ -188,7 +188,8 @@ export async function computeHistogramDesktopBinary(
 export async function decodePreviewJpegDesktop(
   imageBytes: Uint8Array,
   maxEdge = 1600,
-  fileExtension?: string
+  fileExtension?: string,
+  baseCurve: EditRecipe['base_curve'] = 'linear'
 ): Promise<{ width: number; height: number; jpegBytes: Uint8Array }> {
   if (!isTauriRuntime()) {
     throw new Error('TAURI_RUNTIME_REQUIRED');
@@ -196,6 +197,7 @@ export async function decodePreviewJpegDesktop(
   const { invoke } = await import('@tauri-apps/api/core');
   const headers: Record<string, string> = {
     'x-photogenix-max-edge': String(maxEdge),
+    'x-photogenix-recipe': JSON.stringify({ base_curve: baseCurve }),
   };
   if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
   const buf = await invoke<ArrayBuffer>('engine_decode_preview_jpeg', imageBytes, { headers });
@@ -250,7 +252,11 @@ export async function exportDesktopHealed(
 /** The photo as the engine decodes it for export (full size, no edits), as a high-quality JPEG. Desktop only. */
 export async function renderNeutralFullDesktop(imageBytes: Uint8Array, fileExtension?: string): Promise<Uint8Array> {
   const { invoke } = await import('@tauri-apps/api/core');
-  const headers: Record<string, string> = { 'x-photogenix-max-edge': '0', 'x-photogenix-quality': '98' };
+  const headers: Record<string, string> = {
+    'x-photogenix-max-edge': '0',
+    'x-photogenix-quality': '98',
+    'x-photogenix-recipe': JSON.stringify({ base_curve: 'linear' }),
+  };
   if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
   const buf = await invoke<ArrayBuffer>('engine_decode_preview_jpeg', imageBytes, { headers });
   return new Uint8Array(buf).subarray(8);

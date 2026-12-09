@@ -4,7 +4,18 @@ import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw } from 'lucide-reac
 import type { EditRecipe } from '../../services/generated/EditRecipe';
 import type { HistogramData } from '../../services/generated/HistogramData';
 import { DEVELOP_PRESETS, applyPresetToRecipe, type AdjustmentGroupId } from '../../services/developPresets';
-import { IconButton } from './controls';
+import { IconButton, Segmented } from './controls';
+
+export function BaseCurveBody({ recipe, onChange }: { recipe: EditRecipe; onChange: (recipe: EditRecipe) => void }) {
+  return (
+    <Segmented<EditRecipe['base_curve']>
+      label="Base curve"
+      value={recipe.base_curve}
+      options={[{ value: 'auto', label: 'Auto' }, { value: 'linear', label: 'Linear' }]}
+      onChange={(base_curve) => onChange({ ...recipe, base_curve })}
+    />
+  );
+}
 
 /* ---------- histogram ---------- */
 

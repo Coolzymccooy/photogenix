@@ -12,6 +12,7 @@ const NATIVE_CLI = path.join(root, 'target/debug/engine_parity_cli');
 const SAMPLE_IMG = path.join(root, 'design/prototype/assets/portrait-glasses.jpg');
 
 const TEST_RECIPE: EditRecipe = {
+  base_curve: 'auto',
   schema_version: 4,
   exposure_ev: 0.45,
   contrast: 18,

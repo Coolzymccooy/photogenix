@@ -142,6 +142,20 @@ impl FaceRetouch {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(any(test, feature = "ts-export"), derive(TS))]
+#[cfg_attr(any(test, feature = "ts-export"), ts(export, export_to = "../../../services/generated/"))]
+pub enum BaseCurve {
+    #[default]
+    Auto,
+    Linear,
+}
+
+fn legacy_base_curve() -> BaseCurve {
+    BaseCurve::Linear
+}
+
 /// Non-destructive parametric edit recipe shared between Rust (native + WASM) and TypeScript.
 /// Each schema version reads older JSON payloads through serde defaults (v3 added the Release 4 colour tools).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153,6 +167,9 @@ impl FaceRetouch {
 pub struct EditRecipe {
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
+    // Recipes saved before the base curve was introduced already have a defined look.
+    #[serde(default = "legacy_base_curve")]
+    pub base_curve: BaseCurve,
 
     // --- White balance & Exposure (v1) ---
     /// Exposure adjustment in EV stops (-5.0 to +5.0).
@@ -294,6 +311,7 @@ impl Default for EditRecipe {
     fn default() -> Self {
         Self {
             schema_version: RECIPE_SCHEMA_VERSION,
+            base_curve: BaseCurve::default(),
             exposure_ev: 0.0,
             contrast: 0.0,
             temperature_k: 5500.0,
@@ -411,6 +429,7 @@ impl EditRecipe {
         let ch = cf(self.crop_h, 0.05, 1.0 - cy, 1.0 - cy);
         Self {
             schema_version: RECIPE_SCHEMA_VERSION,
+            base_curve: self.base_curve,
             exposure_ev: cf(self.exposure_ev, -5.0, 5.0, 0.0),
             contrast: cf(self.contrast, -100.0, 100.0, 0.0),
             temperature_k: cf(self.temperature_k, 2000.0, 12000.0, 5500.0),
