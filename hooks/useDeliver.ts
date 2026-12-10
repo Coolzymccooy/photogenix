@@ -9,7 +9,7 @@ import { createDefaultRecipe } from '../services/variantManager';
 import { sortItems } from '../services/catalog/sort';
 import { DEFAULT_FILTER } from '../services/library';
 import { saveFiles } from '../services/saveFile';
-import { applyMark, catalogIds, handOver, planMark, undoAlbum, undoMark, type Mark } from '../services/deliver/apply';
+import { applyMark, catalogIds, handOver, keepMarks, planMark, undoAlbum, undoMark, type Mark } from '../services/deliver/apply';
 import { buildGalleryHtml, galleryPhotoId, localDate, orderFileName, photoPath, safeName, thumbPath, validateOptions, type GalleryPage } from '../services/deliver/gallery';
 import { EMPTY_PRICE_LIST, loadPriceList, orderTotals, savePriceList, type PriceList } from '../services/deliver/prices';
 import { renderFullJpeg, webPictures, type PhotoSource } from '../services/deliver/render';
@@ -306,12 +306,16 @@ export function useDeliverState({ items, setItems, lib, selectedIds, selectPhoto
     setMessage({ tool: 'favourites', text: `Applied${suffix}` });
   };
 
+  /** Other clients' favourites that are applied as stars or tags. */
+  const otherMarks = (entry: ClientEntry) =>
+    clients.flatMap((e) => (e.stored.id !== entry.stored.id && e.stored.applied?.kind === 'mark' ? [{ entry: e, applied: e.stored.applied }] : []));
+
   const undoFavourites = async (entry: ClientEntry): Promise<void> => {
     const { applied } = entry.stored;
     if (!applied) return;
     if (applied.kind === 'album') lib.updateCatalog((c) => undoAlbum(c, applied.albumId, applied.itemIds));
     else {
-      const others = clients.flatMap((e) => (e.stored.id !== entry.stored.id && e.stored.applied?.kind === 'mark' ? [{ entry: e, applied: e.stored.applied }] : []));
+      const others = otherMarks(entry);
       const plans = others.map((o) => o.applied.plan);
       setItems((prev) => undoMark(prev, applied.plan, plans));
       for (const o of others) {
@@ -324,6 +328,13 @@ export function useDeliverState({ items, setItems, lib, selectedIds, selectPhoto
   };
 
   const removeClient = async (entry: ClientEntry): Promise<void> => {
+    const { applied } = entry.stored;
+    if (applied?.kind === 'mark') {
+      for (const o of otherMarks(entry)) {
+        const plan = keepMarks(applied.plan, o.applied.plan);
+        if (plan !== o.applied.plan) await setApplied(o.entry, { ...o.applied, plan });
+      }
+    }
     try {
       await deleteResponse(entry.stored.id);
       setResponses((prev) => prev.filter((r) => r.id !== entry.stored.id));

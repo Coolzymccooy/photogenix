@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectItem } from '../types';
-import { applyMark, handOver, planMark, undoAlbum, undoMark } from '../services/deliver/apply';
+import { applyMark, handOver, keepMarks, planMark, undoAlbum, undoMark } from '../services/deliver/apply';
 import type { GalleryRecord } from '../services/deliver/response';
 import { photosFor } from '../services/deliver/sources';
 import { defaultCatalog, addAlbum } from '../services/catalog/catalog';
@@ -54,6 +54,21 @@ describe('applying favourites', () => {
     expect(noBen[0].rating).toBe(5);
     expect(handOver(ben, ada, [ada])).toBe(ada);
     expect(undoMark(noBen, ada)[0].rating).toBe(3);
+  });
+
+  it('marks kept from a deleted response survive an earlier undo', () => {
+    const five = { kind: 'rating', rating: 5 } as const;
+    const start = [item('a', { rating: 3 }), item('b', { rating: 1 })];
+    const ada = planMark(start, gallery, ['p1', 'p2'], five, 1);
+    const ben = planMark(applyMark(start, ada), gallery, ['p1'], five, 2);
+    const both = applyMark(applyMark(start, ada), ben);
+    // Ben's response is deleted, keeping his stars on a; undoing Ada then only takes hers off b.
+    expect(undoMark(both, keepMarks(ben, ada)).map((i) => i.rating)).toEqual([5, 1]);
+    // Deleting the earlier one leaves the later undo alone: it goes back to Ada's kept stars.
+    expect(keepMarks(ada, ben)).toBe(ben);
+    expect(undoMark(both, ben)[0].rating).toBe(5);
+    const tags = planMark(start, gallery, ['p1'], { kind: 'tag', tag: 'green' }, 0);
+    expect(keepMarks(ben, tags)).toBe(tags);
   });
 
   it('counts a photo in the trash as missing', () => {

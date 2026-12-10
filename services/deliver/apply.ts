@@ -76,6 +76,16 @@ export function handOver(undone: MarkPlan, other: MarkPlan, others: readonly Mar
   return other.before.some(inherits) ? { ...other, before: other.before.map((b) => (inherits(b) ? had.get(b.id) ?? b : b)) } : other;
 }
 
+/**
+ * What `other` can still undo once `kept`'s response is deleted but its marks stay: photos `kept` marked later are the
+ * photographer's now, so an earlier undo lets go of them. Returns `other` itself when nothing changes.
+ */
+export function keepMarks(kept: MarkPlan, other: MarkPlan): MarkPlan {
+  if (other.mark.kind !== kept.mark.kind || other.at >= kept.at) return other;
+  const ids = new Set(kept.before.map((b) => b.id));
+  return other.before.some((b) => ids.has(b.id)) ? { ...other, before: other.before.filter((b) => !ids.has(b.id)) } : other;
+}
+
 /** Takes back an album of favourites: the whole album, or only its first photos once the photographer has added more. */
 export function undoAlbum(c: CatalogState, albumId: string, itemIds: readonly string[]): CatalogState {
   const ours = new Set(itemIds);
