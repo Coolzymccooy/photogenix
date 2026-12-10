@@ -33,12 +33,12 @@ test.beforeEach(async ({ page }) => {
   await page.waitForTimeout(1200);
 });
 
-test('the Adjust tab has no planned tools left except layers and brushes', async ({ page }) => {
+test('the Adjust tab has no planned tools left', async ({ page }) => {
   for (const id of ['adjust.levels', 'adjust.curve', 'adjust.colour-editor', 'adjust.colour-balance', 'adjust.black-white', 'adjust.auto']) {
     await expect(tool(page, id)).toHaveAttribute('data-tool-status', 'ready');
   }
   const planned = await page.locator('.pg-panel-scroll [data-tool-status="planned"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tool-id')));
-  expect(planned.sort()).toEqual(['adjust.layers', 'adjust.style-brushes']);
+  expect(planned).toEqual([]);
 });
 
 test('levels: raising the input black point darkens the photo, and reset brings it back', async ({ page }) => {

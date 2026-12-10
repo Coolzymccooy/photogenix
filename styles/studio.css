@@ -198,3 +198,14 @@
 .pg-face:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: 1px; }
 .pg-face-all { font-size: var(--pg-fs-xs); color: var(--pg-text-2); }
 .pg-face-all.is-active { color: var(--pg-text); }
+
+/* Local adjustments: layers and mask tools */
+.pg-swatch { width: 16px; height: 16px; flex-shrink: 0; border-radius: 2px; border: 1px solid var(--pg-hairline-strong); }
+.pg-mask-surface { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.pg-mask-surface.is-brush { cursor: none; }
+.pg-mask-surface * { pointer-events: none; }
+.pg-mask-line { fill: none; stroke: var(--pg-text); stroke-width: 1; }
+.pg-mask-line.is-under { stroke: var(--pg-scrim); stroke-width: 3; }
+.pg-mask-grip { fill: var(--pg-accent-line); stroke: var(--pg-ground); stroke-width: 1.5; }
+.pg-mask-ring { fill: none; stroke: var(--pg-text); stroke-width: 1; }
+.pg-mask-ring.is-inner { stroke-dasharray: 3 3; }

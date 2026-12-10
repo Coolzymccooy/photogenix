@@ -126,7 +126,7 @@ fn a_radial_gradient_is_full_inside_and_turns() {
 fn range_keeps_a_brightness_or_a_colour() {
     // Left half dark blue, right half bright orange.
     let mut img = grey();
-    for (i, px) in img.pixels.chunks_exact_mut(3).enumerate() {
+    for (i, px) in img.pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
         let c: [f32; 3] = if i % 300 < 150 { [0.01, 0.02, 0.1] } else { [0.8, 0.4, 0.1] };
         px.copy_from_slice(&c.map(|v| (v * 65535.0) as u16));
     }
@@ -233,7 +233,7 @@ fn a_preview_agrees_with_the_full_size_photo() {
 #[test]
 fn clarity_and_smooth_pull_texture_in_opposite_directions() {
     let mut img = grey();
-    for (i, px) in img.pixels.chunks_exact_mut(3).enumerate() {
+    for (i, px) in img.pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
         px.fill(if (i % 300 / 2) % 2 == 0 { 11000 } else { 13500 });
     }
     let spread = |adjust: LayerAdjustments| {
