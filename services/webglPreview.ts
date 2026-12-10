@@ -6,6 +6,9 @@
 
 import type { EditRecipe } from './generated/EditRecipe';
 import type { FaceRetouch } from './generated/FaceRetouch';
+import { DUST_MAX_RADIUS, DUST_MAX_SPOTS } from './retouch/dust';
+import { neutralRefineTools } from './variantManager';
+import { sanitizeLayers } from './layers/layers';
 
 export const MAX_PREVIEW_CHANNEL_DELTA = 1; // <= 1 LSB out of 255
 
@@ -142,6 +145,28 @@ export function sanitizeRecipe(recipe: Partial<EditRecipe>): EditRecipe {
     crop_h: ch,
     ...sanitizeColourTools(recipe),
     faces: sanitizeFaces(recipe.faces),
+    ...sanitizeRefineTools(recipe),
+    layers: sanitizeLayers(recipe.layers),
+  };
+}
+
+/** Mirrors Rust `EditRecipe::sanitized()` for the Refine tools. */
+function sanitizeRefineTools(r: Partial<EditRecipe>) {
+  const d = neutralRefineTools();
+  const hue = (v: number | undefined, def: number) => wrapHue(v ?? def);
+  return {
+    dust_spots: (r.dust_spots ?? [])
+      .filter((s) => s.length === 3 && s.every(Number.isFinite))
+      .slice(0, DUST_MAX_SPOTS)
+      .map((s): [number, number, number] => [clamp(s[0], 0, 1), clamp(s[1], 0, 1), clamp(s[2], 0, DUST_MAX_RADIUS)]),
+    fringe_purple: amount(r.fringe_purple),
+    fringe_purple_from: hue(r.fringe_purple_from, d.fringe_purple_from),
+    fringe_purple_to: hue(r.fringe_purple_to, d.fringe_purple_to),
+    fringe_green: amount(r.fringe_green),
+    fringe_green_from: hue(r.fringe_green_from, d.fringe_green_from),
+    fringe_green_to: hue(r.fringe_green_to, d.fringe_green_to),
+    moire: amount(r.moire),
+    moire_size: clampFinite(r.moire_size ?? d.moire_size, 0, 100, d.moire_size),
   };
 }
 

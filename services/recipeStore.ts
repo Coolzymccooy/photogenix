@@ -20,7 +20,7 @@ export function createRecipeHistory(initial: EditRecipe = createDefaultRecipe())
   });
 }
 
-/** Field-by-field equality, including the curve points and colour editor bands. */
+/** Field-by-field equality, including the curve points, colour editor bands, faces and layers. */
 export function recipesEqual(a: EditRecipe, b: EditRecipe): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof EditRecipe)[]);
   return [...keys].every((k) => valuesEqual(a[k], b[k]));

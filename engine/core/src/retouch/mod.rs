@@ -2,7 +2,7 @@
 //! Each face is processed inside its own box, in display values (sRGB-encoded), with blur sizes taken from the
 //! face's width in pixels, so a small preview and a full-size export get the same look.
 
-mod blur;
+pub(crate) mod blur;
 mod mask;
 
 use crate::color::{linear_to_srgb, srgb_to_linear};

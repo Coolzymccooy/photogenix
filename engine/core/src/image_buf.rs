@@ -480,15 +480,37 @@ fn apply_spatial_detail(buf: &mut [[f32; 3]], width: usize, height: usize, rcp: 
     }
 }
 
-/// Core float linear renderer shared by `render_linear16`, `render_rgba8`, and exports.
-fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec<[f32; 3]>) {
-    let rcp = recipe.sanitized();
+/// The photo a recipe's colour stages start from: base curve, face retouch, then crop and rotation.
+fn prepare_picture(src: &LinearImage16, rcp: &EditRecipe) -> LinearImage16 {
     let base = (src.is_raw && rcp.base_curve == crate::recipe::BaseCurve::Auto)
         .then(|| crate::color::apply_raw_base_curve(src));
     let src = base.as_ref().unwrap_or(src);
+    // Lens fringes and moiré go first, while their sizes still relate to the whole frame.
+    let refined = crate::refine::apply(src, rcp);
+    let src = refined.as_ref().unwrap_or(src);
     // Faces are retouched on the source, before crop and rotation, because their regions are in source coordinates.
     let retouched = crate::retouch::apply_faces(src, &rcp.faces);
-    let geom = apply_geometry(retouched.as_ref().unwrap_or(src), &rcp);
+    apply_geometry(retouched.as_ref().unwrap_or(src), rcp)
+}
+
+/// Mask of one adjustment layer over the rendered picture: width, height and one byte per pixel (0-255).
+/// `None` when the recipe has no such layer. Opacity and visibility are left out: this is what the mask covers.
+pub fn layer_mask_alpha(src: &LinearImage16, recipe: &EditRecipe, layer: usize) -> Option<(u32, u32, Vec<u8>)> {
+    let rcp = recipe.sanitized();
+    let mask = &rcp.layers.get(layer)?.mask;
+    let picture = prepare_picture(src, &rcp);
+    let canvas = crate::layers::Canvas { src_w: src.width, src_h: src.height, picture: &picture, recipe: &rcp };
+    let alpha = match canvas.weights(mask) {
+        Some(weights) => weights.iter().map(|m| (m * 255.0).round() as u8).collect(),
+        None => vec![0; picture.pixels.len() / 3],
+    };
+    Some((picture.width, picture.height, alpha))
+}
+
+/// Core float linear renderer shared by `render_linear16`, `render_rgba8`, and exports.
+fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec<[f32; 3]>) {
+    let rcp = recipe.sanitized();
+    let geom = prepare_picture(src, &rcp);
     let w = geom.width as usize;
     let h = geom.height as usize;
 
@@ -506,6 +528,8 @@ fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec
             None => base,
         });
     }
+
+    crate::layers::Canvas { src_w: src.width, src_h: src.height, picture: &geom, recipe: &rcp }.apply(&mut linear);
 
     apply_spatial_detail(&mut linear, w, h, &rcp);
 

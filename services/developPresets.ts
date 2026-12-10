@@ -130,6 +130,18 @@ export function applyPresetToRecipe(base: EditRecipe, preset: DevelopPreset): Ed
     crop_h: base.crop_h,
     // Face regions and retouch belong to this photo, not to a look.
     faces: base.faces,
+    // So do its dust spots, lens fringes and moiré.
+    dust_spots: base.dust_spots,
+    fringe_purple: base.fringe_purple,
+    fringe_purple_from: base.fringe_purple_from,
+    fringe_purple_to: base.fringe_purple_to,
+    fringe_green: base.fringe_green,
+    fringe_green_from: base.fringe_green_from,
+    fringe_green_to: base.fringe_green_to,
+    moire: base.moire,
+    moire_size: base.moire_size,
+    // So do the masks of its layers.
+    layers: base.layers,
     ...preset.patch,
   });
 }

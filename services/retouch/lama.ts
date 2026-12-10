@@ -50,7 +50,16 @@ export async function lamaBackend(): Promise<'webgpu' | 'wasm'> {
  * Fills the masked pixels of a 512 x 512 RGBA image. `mask` holds 1 where the model should paint. Returns RGBA with
  * the model's output; pixels outside the mask come back as they went in.
  */
-export async function inpaint512(rgba: Uint8ClampedArray, mask: Float32Array): Promise<Uint8ClampedArray> {
+export function inpaint512(rgba: Uint8ClampedArray, mask: Float32Array): Promise<Uint8ClampedArray> {
+  const mine = lastRun.then(() => run(rgba, mask));
+  lastRun = mine.catch(() => undefined);
+  return mine;
+}
+
+/** A session runs one image at a time. */
+let lastRun: Promise<unknown> = Promise.resolve();
+
+async function run(rgba: Uint8ClampedArray, mask: Float32Array): Promise<Uint8ClampedArray> {
   const { ort, s } = await getSession();
   const n = LAMA_SIZE * LAMA_SIZE;
   const chw = new Float32Array(3 * n);

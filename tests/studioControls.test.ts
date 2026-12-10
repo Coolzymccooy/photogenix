@@ -105,7 +105,8 @@ describe('cursor tools', () => {
 
   it('only resolves keys of built tools', () => {
     expect(cursorToolForKey('H')?.id).toBe('pan');
-    expect(cursorToolForKey('b')).toBeUndefined();
+    expect(cursorToolForKey('b')?.id).toBe('brush');
+    expect(cursorToolForKey('s')).toBeUndefined();
   });
 });
 

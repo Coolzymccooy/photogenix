@@ -17,6 +17,7 @@ export interface WasmEngineExports {
   pg_output_len: () => number;
   pg_render_rgba8: (imgPtr: number, imgLen: number, rcpPtr: number, rcpLen: number) => number;
   pg_render_rgba8_framed: (imgPtr: number, imgLen: number, rcpPtr: number, rcpLen: number) => number;
+  pg_layer_mask: (imgPtr: number, imgLen: number, rcpPtr: number, rcpLen: number, layer: number) => number;
   pg_histogram_json: (imgPtr: number, imgLen: number, rcpPtr: number, rcpLen: number) => number;
   pg_export_jpeg: (
     imgPtr: number,
@@ -53,6 +54,39 @@ export function markedBody(imageBytes: Uint8Array, patchBlob: Uint8Array, waterm
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
+
+export interface LayerMaskPixels {
+  readonly width: number;
+  readonly height: number;
+  readonly alpha: Uint8Array;
+}
+
+function unframeMask(framed: Uint8Array): LayerMaskPixels {
+  const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
+  return { width: view.getUint32(0, true), height: view.getUint32(4, true), alpha: framed.subarray(8) };
+}
+
+const MAX_RECIPE_HEADER = 4096;
+
+/**
+ * Body and headers of a desktop engine call. A short recipe goes in a header; a long one (masks), or one with
+ * characters a header cannot carry (layer names), goes ahead of the image in the body (src-tauri `split_engine_request`).
+ */
+export function engineRequest(
+  image: Uint8Array,
+  recipe: Partial<EditRecipe>,
+  extra: Record<string, string> = {}
+): { body: Uint8Array; headers: Record<string, string> } {
+  const json = JSON.stringify(recipe);
+  if (json.length <= MAX_RECIPE_HEADER && /^[\x20-\x7e]*$/.test(json)) {
+    return { body: image, headers: { 'x-photogenix-recipe': json, ...extra } };
+  }
+  const bytes = textEncoder.encode(json);
+  const body = new Uint8Array(bytes.length + image.length);
+  body.set(bytes);
+  body.set(image, bytes.length);
+  return { body, headers: { 'x-photogenix-recipe-bytes': String(bytes.length), ...extra } };
+}
 
 export class WasmEngineInstance {
   private readonly exports: WasmEngineExports;
@@ -113,6 +147,11 @@ export class WasmEngineInstance {
     const width = view.getUint32(0, true);
     const height = view.getUint32(4, true);
     return { width, height, rgba: framed.subarray(8) };
+  }
+
+  /** One adjustment layer's mask over the rendered picture, one byte per pixel. */
+  layerMask(imageBytes: Uint8Array, recipe: EditRecipe, layer: number): LayerMaskPixels {
+    return unframeMask(this.runBinaryOp(imageBytes, recipe, (ip, il, rp, rl) => this.exports.pg_layer_mask(ip, il, rp, rl, layer)));
   }
 
   computeHistogram(imageBytes: Uint8Array, recipe: EditRecipe): HistogramData {
@@ -191,9 +230,8 @@ export async function renderPreviewDesktopBinary(
     throw new Error('TAURI_RUNTIME_REQUIRED');
   }
   const { invoke } = await import('@tauri-apps/api/core');
-  const buf = await invoke<ArrayBuffer>('engine_render_preview_rgba', imageBytes, {
-    headers: { 'x-photogenix-recipe': JSON.stringify(recipe) },
-  });
+  const req = engineRequest(imageBytes, recipe);
+  const buf = await invoke<ArrayBuffer>('engine_render_preview_rgba', req.body, { headers: req.headers });
   return new Uint8Array(buf);
 }
 
@@ -205,9 +243,8 @@ export async function computeHistogramDesktopBinary(
     throw new Error('TAURI_RUNTIME_REQUIRED');
   }
   const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<HistogramData>('engine_compute_histogram', imageBytes, {
-    headers: { 'x-photogenix-recipe': JSON.stringify(recipe) },
-  });
+  const req = engineRequest(imageBytes, recipe);
+  return invoke<HistogramData>('engine_compute_histogram', req.body, { headers: req.headers });
 }
 
 export async function decodePreviewJpegDesktop(
@@ -247,28 +284,27 @@ export async function exportDesktopBinary(
   }
   const { invoke } = await import('@tauri-apps/api/core');
   const cmd = format === 'tiff16' ? 'engine_export_tiff16' : 'engine_export_jpeg';
-  const headers: Record<string, string> = { 'x-photogenix-recipe': JSON.stringify(recipe) };
+  const { body, headers } = engineRequest(imageBytes, recipe);
   if (format === 'jpeg') headers['x-photogenix-quality'] = String(quality);
   if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
-  const buf = await invoke<ArrayBuffer>(cmd, imageBytes, { headers });
+  const buf = await invoke<ArrayBuffer>(cmd, body, { headers });
   return new Uint8Array(buf);
 }
 
 /** Desktop export whose body carries more than the photo: healed patches, a watermark, or both. */
 async function exportDesktopBody(
   command: 'engine_export_healed' | 'engine_export_marked',
-  body: Uint8Array,
+  payload: Uint8Array,
   recipe: EditRecipe,
   format: 'jpeg' | 'tiff16',
   quality: number,
   fileExtension?: string
 ): Promise<Uint8Array> {
   const { invoke } = await import('@tauri-apps/api/core');
-  const headers: Record<string, string> = {
-    'x-photogenix-recipe': JSON.stringify(recipe),
+  const { body, headers } = engineRequest(payload, recipe, {
     'x-photogenix-format': format,
     'x-photogenix-quality': String(quality),
-  };
+  });
   if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
   const buf = await invoke<ArrayBuffer>(command, body, { headers });
   return new Uint8Array(buf);
@@ -368,9 +404,8 @@ export async function renderPreviewAndHistogramUnified(
 ): Promise<{ width: number; height: number; rgba: Uint8Array; histogram: HistogramData }> {
   if (typeof window !== 'undefined' && isTauriRuntime()) {
     const { invoke } = await import('@tauri-apps/api/core');
-    const buf = await invoke<ArrayBuffer>('engine_render_preview_and_histogram', imageBytes, {
-      headers: { 'x-photogenix-recipe': JSON.stringify(recipe) },
-    });
+    const req = engineRequest(imageBytes, recipe);
+    const buf = await invoke<ArrayBuffer>('engine_render_preview_and_histogram', req.body, { headers: req.headers });
     const framed = new Uint8Array(buf);
     const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
     const width = view.getUint32(0, true);
@@ -392,9 +427,8 @@ export async function renderFramedUnified(
 ): Promise<{ width: number; height: number; rgba: Uint8Array }> {
   if (typeof window !== 'undefined' && isTauriRuntime()) {
     const { invoke } = await import('@tauri-apps/api/core');
-    const buf = await invoke<ArrayBuffer>('engine_render_preview_framed', imageBytes, {
-      headers: { 'x-photogenix-recipe': JSON.stringify(recipe) },
-    });
+    const req = engineRequest(imageBytes, recipe);
+    const buf = await invoke<ArrayBuffer>('engine_render_preview_framed', req.body, { headers: req.headers });
     const framed = new Uint8Array(buf);
     const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
     return {
@@ -405,6 +439,16 @@ export async function renderFramedUnified(
   }
   const wasm = await getWebWasmEngine();
   return wasm.renderPreviewFramed(imageBytes, recipe);
+}
+
+/** The mask of one adjustment layer, at the size the preview renders. */
+export async function layerMaskUnified(imageBytes: Uint8Array, recipe: EditRecipe, layer: number): Promise<LayerMaskPixels> {
+  if (typeof window !== 'undefined' && isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const req = engineRequest(imageBytes, recipe, { 'x-photogenix-layer': String(layer) });
+    return unframeMask(new Uint8Array(await invoke<ArrayBuffer>('engine_layer_mask', req.body, { headers: req.headers })));
+  }
+  return (await getWebWasmEngine()).layerMask(imageBytes, recipe, layer);
 }
 
 export async function computeHistogramUnified(
@@ -443,9 +487,9 @@ export async function exportImageUnified(
   /** Encoded by `watermarkBytes`; blended in by the engine at the export's own size. */
   watermark?: Uint8Array
 ): Promise<Uint8Array> {
-  // Blemish spots: LaMa fills them in the page on a full-size neutral render (the engine's own decode on desktop, so
+  // Blemish and dust spots: LaMa fills them in the page on a full-size neutral render (the engine's own decode on desktop, so
   // raw files work), and only the healed patches go to the engine, which blends them into its 16-bit decode.
-  const healSpots = recipe.faces?.some((f) => f.blemishes > 0 && f.blemish_spots.length > 0);
+  const healSpots = recipe.dust_spots?.length > 0 || recipe.faces?.some((f) => f.blemishes > 0 && f.blemish_spots.length > 0);
   const desktop = typeof window !== 'undefined' && isTauriRuntime();
   if (healSpots && typeof window !== 'undefined') {
     const { healPatchesFor } = await import('./retouch/heal');

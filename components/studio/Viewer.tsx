@@ -59,11 +59,15 @@ interface ViewerProps {
   onHeal: (xPct: number, yPct: number) => void;
   pickMode: boolean;
   onPick: (fx: number, fy: number) => void;
+  /** The pointer moved over the photo, pressed on it or left it (null): where, in 0..1 fractions of the displayed image. */
+  onPointer?: (at: { x: number; y: number } | null, pressed: boolean) => void;
   gesture: ViewerGesture;
   /** Crop box in 0..1 fractions of the displayed (already cropped) image. */
   onCrop: (rect: CropRect) => void;
   /** Angle in degrees of a line the user drew, clockwise from horizontal or vertical (whichever is nearer). */
   onStraighten: (lineAngleDeg: number) => void;
+  /** Drawn over the photo (mask tools), given where the photo is on the stage. */
+  renderOver?: (box: { left: number; top: number; width: number; height: number }) => React.ReactNode;
   busyText: string | null;
   footer: readonly string[];
   empty: React.ReactNode;
@@ -180,6 +184,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
       if (pt) setSplit(pt.fx * 100);
     }
     const pt = toImage(e.clientX, e.clientY);
+    p.onPointer?.(pt && { x: pt.fx, y: pt.fy }, false);
     const src = pixelsRef.current;
     setCursor(pt && p.healMode ? { x: e.clientX, y: e.clientY } : null);
     setReadout(pt && src ? readPixel(src, pt.fx, pt.fy) : null);
@@ -187,6 +192,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
 
   const onDown = (e: React.PointerEvent) => {
     const pt = toImage(e.clientX, e.clientY);
+    p.onPointer?.(pt && { x: pt.fx, y: pt.fy }, true);
     if (p.healMode) {
       if (pt) p.onHeal(pt.fx * 100, pt.fy * 100);
       return;
@@ -358,6 +364,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
         onPointerLeave={() => {
           setReadout(null);
           setCursor(null);
+          p.onPointer?.(null, false);
         }}
         onWheel={onWheel}
         data-testid="viewer-stage"
@@ -392,6 +399,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
                 ))}
               </div>
             )}
+            {p.renderOver?.({ left: sideBySide ? boxW + left : left, top, width: dispW, height: dispH })}
           </>
         )}
         {gestureShape?.kind === 'crop' && (

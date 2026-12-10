@@ -1,6 +1,6 @@
 /**
- * Heals the blemish spots stored in a recipe. LaMa fills each group of spots in a 512 px window; each spot becomes a
- * small patch (pixels plus blend). The preview blends patches into its bytes here; exports send them to the engine,
+ * Heals the blemish and dust spots stored in a recipe. LaMa fills each group of spots in a 512 px window; each spot
+ * becomes a small patch (pixels plus blend). The preview blends patches into its bytes here; exports send them to the engine,
  * which blends them into its own decode (raw included). Everything else stays the original pixels.
  */
 import type { EditRecipe } from '../generated/EditRecipe';
@@ -9,9 +9,15 @@ import { inpaint512, LAMA_SIZE } from './lama';
 import { setHealStatus } from './healStatus';
 import type { Spot } from './spots';
 
-export function recipeSpots(recipe: Pick<EditRecipe, 'faces'>): readonly (readonly [number, number, number])[] {
-  return recipe.faces.flatMap((f) => (f.blemishes > 0 ? f.blemish_spots : []));
+/** The parts of a recipe that healing reads. */
+type Healed = Pick<EditRecipe, 'faces' | 'dust_spots'>;
+
+export function recipeSpots(recipe: Healed): readonly (readonly [number, number, number])[] {
+  return [...recipe.faces.flatMap((f) => (f.blemishes > 0 ? f.blemish_spots : [])), ...recipe.dust_spots];
 }
+
+/** The spots changed while healing, so the result is no longer wanted. */
+class Superseded extends Error {}
 
 /** The model paints a little beyond each spot; the blend fades over this many pixels at the spot's edge. */
 const FEATHER = 1.5;
@@ -27,15 +33,17 @@ export interface HealPatch {
 
 /**
  * Fills the spots with LaMa and returns one patch per spot: its square around the spot, the model's pixels, and the
- * blend in alpha. `canvas` holds the photo as the engine sees it (the neutral render for exports).
+ * blend in alpha. `canvas` holds the photo as the engine sees it (the neutral render for exports). Stops with
+ * `Superseded` between windows once `stale` says so.
  */
-export async function planPatches(canvas: OffscreenCanvas, spots: readonly Spot[]): Promise<HealPatch[]> {
+export async function planPatches(canvas: OffscreenCanvas, spots: readonly Spot[], stale: () => boolean = () => false): Promise<HealPatch[]> {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   const windows = planWindows(spots, canvas.width, canvas.height, LAMA_SIZE);
   const work = new OffscreenCanvas(LAMA_SIZE, LAMA_SIZE);
   const wctx = work.getContext('2d', { willReadFrequently: true })!;
   const patches: HealPatch[] = [];
   for (const [k, win] of windows.entries()) {
+    if (stale()) throw new Superseded();
     setHealStatus({ kind: 'busy', text: windows.length > 1 ? `Healing ${k + 1} of ${windows.length}…` : 'Healing…' });
     const sx = LAMA_SIZE / win.w;
     const sy = LAMA_SIZE / win.h;
@@ -139,41 +147,58 @@ const toPixels = (norm: readonly (readonly [number, number, number])[], w: numbe
  * For export: healed patches in the engine's binary form, made on `neutral` (the photo as the engine decodes it,
  * full size). The engine blends them into its own 16-bit decode, so raw files and TIFF keep their depth.
  */
-export async function healPatchesFor(neutral: Uint8Array, recipe: Pick<EditRecipe, 'faces'>): Promise<Uint8Array> {
+export async function healPatchesFor(neutral: Uint8Array, recipe: Healed): Promise<Uint8Array> {
   const canvas = await decodeToCanvas(neutral);
   const patches = await planPatches(canvas, toPixels(recipeSpots(recipe), canvas.width, canvas.height));
   setHealStatus({ kind: 'idle' });
   return encodePatches(patches);
 }
 
-const cache = new WeakMap<Uint8Array, Map<string, Uint8Array>>();
+/** Healed previews, finished or under way, so an edit made while healing joins the same run. */
+const cache = new WeakMap<Uint8Array, Map<string, Promise<Uint8Array>>>();
+/** What the preview wants now: a run for anything else stops. */
+let wanted: { readonly bytes: Uint8Array; readonly key: string } | null = null;
 
 /**
  * For the preview: the photo's bytes with the recipe's spots healed, as PNG; the same bytes when there is nothing
  * to heal. Throws when the browser cannot decode the bytes or the model is unavailable.
  */
-export async function healBytes(bytes: Uint8Array, recipe: Pick<EditRecipe, 'faces'>): Promise<Uint8Array> {
+export async function healBytes(bytes: Uint8Array, recipe: Healed): Promise<Uint8Array> {
   const norm = recipeSpots(recipe);
   if (norm.length === 0) return bytes;
   const key = JSON.stringify(norm);
-  const hit = cache.get(bytes)?.get(key);
-  if (hit) return hit;
-  const canvas = await decodeToCanvas(bytes);
-  applyPatches(canvas, await planPatches(canvas, toPixels(norm, canvas.width, canvas.height)));
-  const out = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
-  const forBytes = cache.get(bytes) ?? new Map<string, Uint8Array>();
-  forBytes.set(key, out);
+  wanted = { bytes, key };
+  const forBytes = cache.get(bytes) ?? new Map<string, Promise<Uint8Array>>();
   cache.set(bytes, forBytes);
-  setHealStatus({ kind: 'idle' });
+  const hit = forBytes.get(key);
+  if (hit) return hit;
+  const run = healNow(bytes, norm, () => wanted?.bytes !== bytes || wanted.key !== key);
+  forBytes.set(key, run);
+  run.catch(() => forBytes.delete(key)); // let a later call try again
+  return run;
+}
+
+async function healNow(bytes: Uint8Array, norm: ReturnType<typeof recipeSpots>, stale: () => boolean): Promise<Uint8Array> {
+  const canvas = await decodeToCanvas(bytes);
+  applyPatches(canvas, await planPatches(canvas, toPixels(norm, canvas.width, canvas.height), stale));
+  const out = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
   return out;
 }
 
 /** For the live preview: the healed bytes, or the original with the reason shown when healing cannot run. */
-export async function healOrOriginal(bytes: Uint8Array, recipe: Pick<EditRecipe, 'faces'>): Promise<Uint8Array> {
-  if (recipeSpots(recipe).length === 0) return bytes;
+export async function healOrOriginal(bytes: Uint8Array, recipe: Healed): Promise<Uint8Array> {
+  if (recipeSpots(recipe).length === 0) {
+    if (wanted) setHealStatus({ kind: 'idle' });
+    wanted = null;
+    return bytes;
+  }
   try {
-    return await healBytes(bytes, recipe);
+    const healed = await healBytes(bytes, recipe);
+    // A finished run may have stopped another one half way, which left its "Healing…" showing.
+    if (wanted?.bytes === bytes && wanted.key === JSON.stringify(recipeSpots(recipe))) setHealStatus({ kind: 'idle' });
+    return healed;
   } catch (err) {
+    if (err instanceof Superseded) return bytes; // a newer preview is on its way
     console.error('[photogenix-heal] healing failed', err);
     setHealStatus({ kind: 'error', text: err instanceof Error && err.message.length < 60 ? err.message : 'Healing failed' });
     return bytes;
