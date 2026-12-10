@@ -43,6 +43,9 @@ export type ToolKind =
   | 'auto'
   | 'faces'
   | 'face-sliders'
+  | 'match-look'
+  | 'personal-style'
+  | 'watermark'
   | 'planned';
 
 export interface ToolDef {
@@ -126,8 +129,8 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   { id: 'style.presets', tab: 'style', label: 'Styles and presets', kind: 'presets', openByDefault: true },
   { id: 'style.copy-apply', tab: 'style', label: 'Copy and apply', kind: 'copy-apply', openByDefault: true },
   { id: 'style.base', tab: 'style', label: 'Base characteristics', kind: 'base-curve' },
-  planned('style', 'match-look', 'Match look', 4),
-  planned('style', 'personal-style', 'Personal style', 4),
+  { id: 'style.match-look', tab: 'style', label: 'Match look', kind: 'match-look' },
+  { id: 'style.personal-style', tab: 'style', label: 'Personal style', kind: 'personal-style' },
 
   // Adjust
   { id: 'adjust.histogram', tab: 'adjust', label: 'Histogram', kind: 'histogram', openByDefault: true },
@@ -211,7 +214,7 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   // Export
   { id: 'export.recipes', tab: 'export', label: 'Recipes', kind: 'export', openByDefault: true },
   { id: 'export.metadata', tab: 'export', label: 'Metadata', kind: 'export-metadata', openByDefault: true },
-  planned('export', 'watermark', 'Watermark', 4),
+  { id: 'export.watermark', tab: 'export', label: 'Watermark', kind: 'watermark' },
   planned('export', 'credentials', 'Content credentials', 6),
   planned('export', 'proofing', 'Proofing', 5),
 

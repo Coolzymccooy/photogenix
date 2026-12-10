@@ -28,6 +28,10 @@ export function recipesEqual(a: EditRecipe, b: EditRecipe): boolean {
 
 function valuesEqual(x: unknown, y: unknown): boolean {
   if (Array.isArray(x) && Array.isArray(y)) return x.length === y.length && x.every((v, i) => valuesEqual(v, y[i]));
+  if (x && y && typeof x === 'object' && typeof y === 'object' && !Array.isArray(x) && !Array.isArray(y)) {
+    const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
+    return [...keys].every((k) => valuesEqual((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k]));
+  }
   return x === y;
 }
 
@@ -38,6 +42,19 @@ export function pushRecipe(history: RecipeHistory, next: EditRecipe): RecipeHist
     present: Object.freeze({ ...next }),
     future: [],
   });
+}
+
+/**
+ * Applies `next` as the one undo step that followed `base`: changing the amount of a look again replaces that step
+ * instead of adding another. When the photo has moved on since, it is an ordinary new step.
+ */
+export function amendRecipe(history: RecipeHistory, base: EditRecipe, next: EditRecipe): RecipeHistory {
+  const previous = history.past[history.past.length - 1];
+  const root: RecipeHistory =
+    previous && recipesEqual(previous, base) && !recipesEqual(history.present, base)
+      ? { past: history.past.slice(0, -1), present: previous, future: [] }
+      : { ...history, future: [] };
+  return Object.freeze({ ...pushRecipe(root, next) });
 }
 
 export function undoRecipe(history: RecipeHistory): RecipeHistory {

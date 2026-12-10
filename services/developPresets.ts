@@ -6,6 +6,7 @@
 import type { EditRecipe } from './generated/EditRecipe';
 import { createDefaultRecipe } from './variantManager';
 import { sanitizeRecipe } from './webglPreview';
+import { DEFAULT_WATERMARK, type WatermarkSettings } from './export/watermark';
 
 export interface DevelopPreset {
   readonly id: string;
@@ -317,6 +318,7 @@ export interface ExportRecipeConfig {
   quality: number;
   namingPattern: string;
   includeC2pa: boolean;
+  watermark: WatermarkSettings;
 }
 
 export const DEFAULT_EXPORT_RECIPES: readonly ExportRecipeConfig[] = Object.freeze([
@@ -328,6 +330,7 @@ export const DEFAULT_EXPORT_RECIPES: readonly ExportRecipeConfig[] = Object.free
     quality: 92,
     namingPattern: '{Job}_{Filename}_{Variant}',
     includeC2pa: false,
+    watermark: DEFAULT_WATERMARK,
   },
   {
     id: 'rec-print-tiff16',
@@ -337,6 +340,7 @@ export const DEFAULT_EXPORT_RECIPES: readonly ExportRecipeConfig[] = Object.free
     quality: 100,
     namingPattern: '{Job}_{Filename}_16bit',
     includeC2pa: false,
+    watermark: DEFAULT_WATERMARK,
   },
   {
     id: 'rec-proof-jpg',
@@ -346,6 +350,7 @@ export const DEFAULT_EXPORT_RECIPES: readonly ExportRecipeConfig[] = Object.free
     quality: 78,
     namingPattern: '{Filename}_proof',
     includeC2pa: false,
+    watermark: DEFAULT_WATERMARK,
   },
 ]);
 
