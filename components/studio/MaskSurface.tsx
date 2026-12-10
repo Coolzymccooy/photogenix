@@ -4,7 +4,7 @@ import type { EditRecipe } from '../../services/generated/EditRecipe';
 import type { LinearGradient } from '../../services/generated/LinearGradient';
 import type { RadialGradient } from '../../services/generated/RadialGradient';
 import type { LayerMask } from '../../services/generated/LayerMask';
-import { displayToSource, sourceToDisplay, turnedAspect, type Point } from '../../services/controls/geometry';
+import { displayToSource, sourceToDisplay, sourceWidthPx, type Point } from '../../services/controls/geometry';
 import type { Guide } from '../../services/controls/keystoneGuides';
 import { strokePoints, type Pt } from '../../services/layers/strokes';
 
@@ -91,10 +91,8 @@ export const MaskSurface: React.FC<MaskSurfaceProps> = (p) => {
     setFirstGuide(null);
   }, [tool]);
 
-  // Stage pixels per unit of source width, from the crop and turns (keystone changes it a little across the photo).
-  const turned = turnedAspect(recipe, aspect);
-  const perWidth = (box.width / (recipe.crop_w * turned)) * aspect;
-  const brushPx = p.radius * perWidth;
+  // Straighten and keystone change the scale a little across the photo; the ring ignores that.
+  const brushPx = p.radius * sourceWidthPx(recipe, box.width, aspect);
 
   const toFraction = (s: Point): Point => ({ x: (s.x - box.left) / box.width, y: (s.y - box.top) / box.height });
   const toSource = (s: Point): [number, number] => {

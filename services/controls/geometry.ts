@@ -22,6 +22,10 @@ const steps = (g: Geometry) => (((g.rotate_90_steps % 4) + 4) % 4) as 0 | 1 | 2 
 /** Width over height after the 90° turns. */
 export const turnedAspect = (g: Geometry, aspect: number) => (steps(g) % 2 === 1 ? 1 / aspect : aspect);
 
+/** On-screen length of the source photo's full width, when the cropped picture is `shownWidth` pixels wide. */
+export const sourceWidthPx = (g: Geometry, shownWidth: number, aspect: number) =>
+  (shownWidth / g.crop_w) * (steps(g) % 2 === 1 ? aspect : 1);
+
 function rotation(g: Geometry) {
   const a = (-(g.rotation_deg ?? 0) * Math.PI) / 180;
   return { cos: Math.cos(a), sin: Math.sin(a) };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayToSource, sourceToDisplay, type Point } from '../services/controls/geometry';
+import { displayToSource, sourceToDisplay, sourceWidthPx, type Point } from '../services/controls/geometry';
 import { solveKeystone, type Guide } from '../services/controls/keystoneGuides';
 import { createDefaultRecipe } from '../services/variantManager';
 
@@ -17,6 +17,16 @@ describe('geometry with straighten and keystone', () => {
         expect(back.y).toBeCloseTo(p.y, 6);
       }
     }
+  });
+});
+
+describe('brush scale', () => {
+  // The engine's brush radius is a share of the source width, whichever way up the photo is shown.
+  it('measures the source width on screen for every turn and crop', () => {
+    expect(sourceWidthPx({ ...base }, 300, ASPECT)).toBe(300);
+    expect(sourceWidthPx({ ...base, rotate_90_steps: 1 }, 200, ASPECT)).toBe(300);
+    expect(sourceWidthPx({ ...base, rotate_90_steps: 2, crop_w: 0.5 }, 300, ASPECT)).toBe(600);
+    expect(sourceWidthPx({ ...base, rotate_90_steps: 3, crop_w: 0.5 }, 200, ASPECT)).toBe(600);
   });
 });
 
