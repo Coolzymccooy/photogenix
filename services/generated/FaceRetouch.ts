@@ -14,6 +14,10 @@ nose: Array<[number, number]>,
  */
 skin_smooth: number, 
 /**
+ * Skin tone: even out face chroma without changing luminance.
+ */
+skin_tone_even: number, 
+/**
  * Face skin: lifts areas under the eyes that are darker than the cheek around them.
  */
 under_eye: number, eye_whites: number, iris: number, teeth_whiten: number, 

@@ -65,6 +65,9 @@ pub struct FaceRetouch {
     /// Face skin: lowers blotches and uneven tone, keeps pores.
     #[serde(default)]
     pub skin_smooth: f32,
+    /// Skin tone: even out face chroma without changing luminance.
+    #[serde(default)]
+    pub skin_tone_even: f32,
     /// Face skin: lifts areas under the eyes that are darker than the cheek around them.
     #[serde(default)]
     pub under_eye: f32,
@@ -85,7 +88,7 @@ pub struct FaceRetouch {
 
 impl FaceRetouch {
     pub fn is_active(&self) -> bool {
-        [self.skin_smooth, self.under_eye, self.eye_whites, self.iris, self.teeth_whiten]
+        [self.skin_smooth, self.skin_tone_even, self.under_eye, self.eye_whites, self.iris, self.teeth_whiten]
             .iter()
             .any(|v| *v > 1e-4)
             && self.outline.len() >= 3
@@ -126,6 +129,7 @@ impl FaceRetouch {
             right_under_eye: region(&self.right_under_eye),
             nose: region(&self.nose),
             skin_smooth: amount(self.skin_smooth),
+            skin_tone_even: amount(self.skin_tone_even),
             under_eye: amount(self.under_eye),
             eye_whites: amount(self.eye_whites),
             iris: amount(self.iris),
