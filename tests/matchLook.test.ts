@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import { instantiateWasmEngine, type WasmEngineInstance } from '../services/engineClient';
 import { createDefaultRecipe } from '../services/variantManager';
 import type { EditRecipe } from '../services/generated/EditRecipe';
-import { balanceSetting, balanceVector, blendLook } from '../services/style/blendRecipe';
+import { balanceSetting, balanceVector, blendLook, rebaseLook } from '../services/style/blendRecipe';
 import { lookDistance, measureLook, type LookStats } from '../services/style/lookStats';
 import { matchLook, measureRendered, type LookRenderer } from '../services/style/matchLook';
 import { amendRecipe, createRecipeHistory, pushRecipe, undoRecipe } from '../services/recipeStore';
@@ -117,6 +117,23 @@ describe('matching a look', () => {
       expect(sanitizeRecipe(out)).toEqual(out);
     }
     expect(() => measureLook(new Uint8Array(0))).toThrow();
+  });
+});
+
+describe('edits made while a match is running', () => {
+  it('are kept, except where the match itself moved the setting', () => {
+    const before = recipe({ contrast: 5, grain: 2 });
+    const matched = recipe({ contrast: 20, grain: 2, temperature_k: 6200 });
+    const latest = recipe({ contrast: 9, grain: 40, sharpen: 30, hsl_hue: [0, 0, 8, 0, 0, 0, 0, 0], curve_red: [[0, 0.1], [1, 1]], crop_w: 0.5 });
+    const target = rebaseLook(before, matched, latest);
+    const out = blendLook(latest, target, 100);
+    expect(out).toEqual({ ...latest, contrast: 20, temperature_k: 6200 });
+  });
+
+  it('a match that moved one part of a colour balance brings its hue and amount together', () => {
+    const matched = recipe({ cb_mid_hue: 40, cb_mid_amount: 10 });
+    const out = rebaseLook(recipe({ cb_mid_hue: 40, cb_mid_amount: 4 }), matched, recipe({ cb_mid_hue: 200, cb_mid_amount: 4 }));
+    expect([out.cb_mid_hue, out.cb_mid_amount]).toEqual([40, 10]);
   });
 });
 

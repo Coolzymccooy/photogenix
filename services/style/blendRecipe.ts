@@ -84,3 +84,14 @@ export function blendLook(base: EditRecipe, target: EditRecipe, amount: number):
   );
   return sanitizeRecipe({ ...base, ...numbers, ...curves, ...bands, ...balance, bw_enabled: t >= 0.5 ? target.bw_enabled : base.bw_enabled });
 }
+
+/**
+ * A look worked out from `before`, carried onto `latest` when the photo was edited meanwhile: only the settings the
+ * look moved come across. A colour balance hue and its amount travel together, as one setting.
+ */
+export function rebaseLook(before: EditRecipe, target: EditRecipe, latest: EditRecipe): EditRecipe {
+  const moved = (k: keyof EditRecipe) => JSON.stringify(before[k]) !== JSON.stringify(target[k]);
+  const balance = LOOK_BALANCE.filter((pair) => pair.some(moved)).flat();
+  const keys = [...LOOK_KEYS.filter(moved), ...balance];
+  return { ...latest, ...Object.fromEntries(keys.map((k) => [k, target[k]])) };
+}

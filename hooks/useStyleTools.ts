@@ -9,7 +9,7 @@ import { createDefaultRecipe } from '../services/variantManager';
 import { recipesEqual } from '../services/recipeStore';
 import { urlToPreviewBytes } from '../services/previewRenderer';
 import { renderPreviewAndHistogramUnified } from '../services/engineClient';
-import { blendLook } from '../services/style/blendRecipe';
+import { blendLook, rebaseLook } from '../services/style/blendRecipe';
 import type { LookStats } from '../services/style/lookStats';
 import { matchLook, measureRendered, type LookRenderer } from '../services/style/matchLook';
 import { applyStyle, isEdited, learnStyle, type PersonalStyle } from '../services/style/personalStyle';
@@ -194,14 +194,14 @@ export function useStyleTools(args: Args): StyleToolsState {
         stats = await measureRendered(await rendererFor(await a.sourceBytes(photo)), a.recipeOf(photo.id) ?? createDefaultRecipe());
       }
       const before = a.recipeOf(item.id) ?? createDefaultRecipe();
-      const target = await matchLook(await rendererFor(await a.sourceBytes(item)), before, stats);
+      const matched = await matchLook(await rendererFor(await a.sourceBytes(item)), before, stats);
       // Edits made while it was measuring are kept, and are what undo goes back to.
       const base = latest.current.recipeOf(item.id) ?? before;
-      if (target === before) {
+      if (matched === before) {
         latest.current.announce('Match look', 'already matches');
         return;
       }
-      commit({ tool: 'match', amount: amountsRef.current.match, looks: new Map([[item.id, { base, target }]]) });
+      commit({ tool: 'match', amount: amountsRef.current.match, looks: new Map([[item.id, { base, target: rebaseLook(before, matched, base) }]]) });
       latest.current.announce('Match look', 'applied');
     } catch (err) {
       console.error('[photogenix-match] match failed', err);
