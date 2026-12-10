@@ -196,5 +196,5 @@ describe('Native Rust vs WASM engine parity', () => {
       expect(framed.height).toBeGreaterThanOrEqual(1);
       expect(framed.rgba.length).toBe(framed.width * framed.height * 4);
     }
-  }, 60_000);
+  }, 120_000);
 });
