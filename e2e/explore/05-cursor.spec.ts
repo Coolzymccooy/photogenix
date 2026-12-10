@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { openApp, importPhotos, watch, shot, gotoTab, ensureOpen } from './helpers';
 
-const BUILT: [string, string][] = [['pan', 'h'], ['zoom', 'z'], ['crop', 'c'], ['straighten', 'r'], ['heal', 'q'], ['wb', 'w']];
-const PLANNED = ['keystone', 'brush', 'eraser', 'linear', 'radial', 'clone', 'colour', 'annotate'];
+const BUILT: [string, string][] = [['pan', 'h'], ['zoom', 'z'], ['crop', 'c'], ['straighten', 'r'], ['heal', 'q'], ['wb', 'w'], ['keystone', 'k'], ['brush', 'b'], ['eraser', 'e'], ['linear', 'l'], ['radial', 'g'], ['colour', 'i']];
+const PLANNED = ['clone', 'annotate'];
 
 test('cursor tools: shortcuts, planned disabled, WB picker', async ({ page }, info) => {
   watch(page, info);
@@ -20,7 +20,7 @@ test('cursor tools: shortcuts, planned disabled, WB picker', async ({ page }, in
   console.log('OBS cursor', results.join(' | '));
   // planned keys do nothing
   await page.keyboard.press('h');
-  for (const k of ['b', 'e', 'l', 'g', 's', 'i', 'n']) await page.keyboard.press(k);
+  for (const k of ['s', 'n']) await page.keyboard.press(k);
   console.log('OBS after planned keys active =', await page.locator('[data-cursor-tool][aria-pressed="true"]').getAttribute('data-cursor-tool'));
   // tooltip shows shortcut
   console.log('OBS tooltips', await page.locator('[data-cursor-tool]').evaluateAll((e) => e.map((x) => x.getAttribute('title'))));

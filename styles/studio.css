@@ -198,3 +198,39 @@
 .pg-face:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: 1px; }
 .pg-face-all { font-size: var(--pg-fs-xs); color: var(--pg-text-2); }
 .pg-face-all.is-active { color: var(--pg-text); }
+
+/* Export watermark: position grid and preview */
+.pg-anchor-grid { display: grid; grid-template-columns: repeat(3, 24px); background: var(--pg-sunken); border: 1px solid var(--pg-hairline); border-radius: 2px; }
+.pg-anchor { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 2px; }
+.pg-anchor::before { content: ''; width: 6px; height: 6px; background: var(--pg-hairline-strong); border-radius: 1px; }
+.pg-anchor:hover { background: var(--pg-elevated); }
+.pg-anchor.is-active { background: var(--pg-accent-tint); }
+.pg-anchor.is-active::before { background: var(--pg-accent-line); }
+.pg-anchor:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: -2px; }
+.pg-mark-preview { display: block; max-width: 100%; max-height: 220px; margin: 4px auto 0; background: var(--pg-sunken); }
+
+/* Style tab: reference photos for Match look */
+.pg-ref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; max-height: 144px; overflow-y: auto; }
+.pg-ref { height: 44px; border: 1px solid var(--pg-hairline); border-radius: 2px; background: var(--pg-ground); overflow: hidden; }
+.pg-ref img, .pg-ref-thumb { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pg-ref.is-active { border-color: var(--pg-accent-line); }
+.pg-ref:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: -2px; }
+.pg-ref-thumb { width: 36px; height: 24px; flex-shrink: 0; background: var(--pg-ground); }
+/* Refine: dust spots on a small copy of the photo, and the focus loupe */
+.pg-dust-map { position: relative; }
+.pg-dust-map img { display: block; width: 100%; }
+.pg-dust-mark { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 999px; }
+.pg-dust-mark::after { content: ''; position: absolute; inset: 7px; border: 1px solid var(--pg-accent-line); border-radius: 999px; outline: 1px solid var(--pg-ground); }
+.pg-dust-mark:hover::after { background: var(--pg-accent-line); }
+.pg-dust-mark:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: -4px; }
+.pg-focus-loupe { display: block; width: 100%; height: 160px; background: var(--pg-sunken); border-radius: 2px; }
+/* Local adjustments: layers and mask tools */
+.pg-swatch { width: 16px; height: 16px; flex-shrink: 0; border-radius: 2px; border: 1px solid var(--pg-hairline-strong); }
+.pg-mask-surface { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.pg-mask-surface.is-brush { cursor: none; }
+.pg-mask-surface * { pointer-events: none; }
+.pg-mask-line { fill: none; stroke: var(--pg-text); stroke-width: 1; }
+.pg-mask-line.is-under { stroke: var(--pg-scrim); stroke-width: 3; }
+.pg-mask-grip { fill: var(--pg-accent-line); stroke: var(--pg-ground); stroke-width: 1.5; }
+.pg-mask-ring { fill: none; stroke: var(--pg-text); stroke-width: 1; }
+.pg-mask-ring.is-inner { stroke-dasharray: 3 3; }

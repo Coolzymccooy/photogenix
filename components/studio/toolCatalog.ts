@@ -46,6 +46,13 @@ export type ToolKind =
   | 'deliver-galleries'
   | 'deliver-favourites'
   | 'deliver-orders'
+  | 'match-look'
+  | 'personal-style'
+  | 'watermark'
+  | 'focus-loupe'
+  | 'dust'
+  | 'layers'
+  | 'style-brushes'
   | 'planned';
 
 export interface ToolDef {
@@ -129,13 +136,13 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   { id: 'style.presets', tab: 'style', label: 'Styles and presets', kind: 'presets', openByDefault: true },
   { id: 'style.copy-apply', tab: 'style', label: 'Copy and apply', kind: 'copy-apply', openByDefault: true },
   { id: 'style.base', tab: 'style', label: 'Base characteristics', kind: 'base-curve' },
-  planned('style', 'match-look', 'Match look', 4),
-  planned('style', 'personal-style', 'Personal style', 4),
+  { id: 'style.match-look', tab: 'style', label: 'Match look', kind: 'match-look' },
+  { id: 'style.personal-style', tab: 'style', label: 'Personal style', kind: 'personal-style' },
 
   // Adjust
   { id: 'adjust.histogram', tab: 'adjust', label: 'Histogram', kind: 'histogram', openByDefault: true },
-  planned('adjust', 'layers', 'Layers and masks', 4),
-  planned('adjust', 'style-brushes', 'Style brushes', 4),
+  { id: 'adjust.layers', tab: 'adjust', label: 'Layers and masks', kind: 'layers' },
+  { id: 'adjust.style-brushes', tab: 'adjust', label: 'Style brushes', kind: 'style-brushes' },
   sliders('adjust', 'white-balance', 'White balance', ['adjust.white_balance.kelvin', 'adjust.white_balance.tint'], true),
   sliders('adjust', 'exposure', 'Exposure', [
     'adjust.exposure.exposure',
@@ -198,13 +205,20 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
 
   // Refine
   { id: 'refine.navigator', tab: 'refine', label: 'Navigator', kind: 'navigator', openByDefault: true },
-  planned('refine', 'focus-loupe', 'Focus loupe', 5),
+  { id: 'refine.focus-loupe', tab: 'refine', label: 'Focus loupe', kind: 'focus-loupe' },
   sliders('refine', 'sharpening', 'Sharpening', ['refine.sharpening.amount'], true),
   sliders('refine', 'noise', 'Noise reduction', ['refine.noise.luminance'], true),
   sliders('refine', 'grain', 'Film grain', ['refine.grain.impact'], true),
-  planned('refine', 'dust', 'Dust and spots', 4),
-  planned('refine', 'fringing', 'Purple fringing', 5),
-  planned('refine', 'moire', 'Moiré', 5),
+  { id: 'refine.dust', tab: 'refine', label: 'Dust and spots', kind: 'dust' },
+  sliders('refine', 'fringing', 'Purple fringing', [
+    'refine.fringing.purple',
+    'refine.fringing.purple_from',
+    'refine.fringing.purple_to',
+    'refine.fringing.green',
+    'refine.fringing.green_from',
+    'refine.fringing.green_to',
+  ]),
+  sliders('refine', 'moire', 'Moiré', ['refine.moire.amount', 'refine.moire.size']),
 
   // Generate
   { id: 'generate.tools', tab: 'generate', label: 'Generative edits', kind: 'generate', openByDefault: true },
@@ -214,7 +228,7 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   // Export
   { id: 'export.recipes', tab: 'export', label: 'Recipes', kind: 'export', openByDefault: true },
   { id: 'export.metadata', tab: 'export', label: 'Metadata', kind: 'export-metadata', openByDefault: true },
-  planned('export', 'watermark', 'Watermark', 4),
+  { id: 'export.watermark', tab: 'export', label: 'Watermark', kind: 'watermark' },
   planned('export', 'credentials', 'Content credentials', 6),
   planned('export', 'proofing', 'Proofing', 5),
 

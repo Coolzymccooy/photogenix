@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import type { EditRecipe } from '../services/generated/EditRecipe';
-import {
-  DEFAULT_EXPORT_RECIPES,
-  formatExportFilename,
-  type ExportRecipeConfig,
-} from '../services/developPresets';
+import { formatExportFilename, type ExportRecipeConfig } from '../services/developPresets';
+import type { ExportRecipesState } from '../hooks/useExportRecipes';
+import { watermarkBytes, watermarkProblem, type WatermarkKind } from '../services/export/watermark';
 import { exportImageUnified } from '../services/engineClient';
 import { injectXmpIntoJpeg, sidecarNameFor } from '../services/catalog/xmp';
 import { saveFiles } from '../services/saveFile';
@@ -17,6 +15,7 @@ interface ExportRecipesModalProps {
   sourceUrl: string | null;
   sourceFilename: string;
   variantLabel: string;
+  exportRecipes: ExportRecipesState;
   recipe: EditRecipe;
   getFullResBytes?: () => Promise<{ bytes: Uint8Array; fileExtension?: string } | null>;
   /** XMP packet with the photo's metadata (Export › Metadata), embedded into JPEGs when set. */
@@ -33,16 +32,13 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
   sourceUrl,
   sourceFilename,
   variantLabel,
+  exportRecipes,
   recipe,
   getFullResBytes,
   xmpPacket,
   writeSidecar = false,
   embedXmp = false,
 }) => {
-  const [recipes, setRecipes] = useState<ExportRecipeConfig[]>(() =>
-    DEFAULT_EXPORT_RECIPES.map((r) => ({ ...r }))
-  );
-  const [activeId, setActiveId] = useState<string>(DEFAULT_EXPORT_RECIPES[0].id);
   const [jobName, setJobName] = useState('PhotoGenix_Shoot');
   const [isExporting, setIsExporting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -53,11 +49,11 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
 
   if (!isOpen) return null;
 
-  const active = recipes.find((r) => r.id === activeId) || recipes[0];
+  const { recipes, active, setActive: setActiveId } = exportRecipes;
   const enabledRecipes = recipes.filter((r) => r.enabled);
 
   const updateActive = (patch: Partial<ExportRecipeConfig>) => {
-    setRecipes((prev) => prev.map((r) => (r.id === active.id ? { ...r, ...patch } : r)));
+    exportRecipes.update(active.id, patch);
   };
 
   const handleRunExport = async () => {
@@ -65,6 +61,12 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
     setIsExporting(true);
     setStatusMessage(null);
     try {
+      // Every watermark is made before anything is saved, so a missing logo never leaves a half-finished export.
+      const marks = new Map<string, Uint8Array | undefined>();
+      for (const rec of enabledRecipes) {
+        marks.set(rec.id, await watermarkBytes(rec.watermark));
+      }
+
       let imageBytes: Uint8Array | null = null;
       let fileExtension: string | undefined;
       if (getFullResBytes) {
@@ -89,7 +91,8 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
           recipe,
           rec.format,
           rec.quality,
-          fileExtension
+          fileExtension,
+          marks.get(rec.id)
         );
         const mime = rec.format === 'tiff16' ? 'image/tiff' : 'image/jpeg';
         const withMeta = embedXmp && xmpPacket && rec.format !== 'tiff16' ? injectXmpIntoJpeg(exported, xmpPacket) : exported;
@@ -164,11 +167,7 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
                     type="checkbox"
                     aria-label={`Enable ${r.name}`}
                     checked={r.enabled}
-                    onChange={(e) => {
-                      setRecipes((prev) =>
-                        prev.map((x) => (x.id === r.id ? { ...x, enabled: e.target.checked } : x))
-                      );
-                    }}
+                    onChange={(e) => exportRecipes.update(r.id, { enabled: e.target.checked })}
                     className="accent-accent shrink-0"
                   />
                   <button
@@ -254,6 +253,22 @@ export const ExportRecipesModal: React.FC<ExportRecipesModalProps> = ({
                 { job: jobName, filename: sourceFilename, variant: variantLabel, seq: 1 },
                 active.format
               )}
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="exp-watermark" className="text-[11px] font-medium text-pg-text-2">
+                Watermark
+              </label>
+              <select
+                id="exp-watermark"
+                value={active.watermark.kind}
+                onChange={(e) => updateActive({ watermark: { ...active.watermark, kind: e.target.value as WatermarkKind } })}
+                className="h-8 px-2 bg-sunken border border-line-strong rounded-sm text-xs text-pg-text"
+              >
+                <option value="off">Off</option>
+                <option value="text" disabled={watermarkProblem({ ...active.watermark, kind: 'text' }) !== null}>Text</option>
+                <option value="image" disabled={watermarkProblem({ ...active.watermark, kind: 'image' }) !== null}>Image</option>
+              </select>
             </div>
 
             <label className="flex items-center justify-between p-2.5 bg-sunken border border-line rounded-sm opacity-75 text-xs">

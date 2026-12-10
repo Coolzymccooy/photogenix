@@ -9,6 +9,7 @@ import {
   addKeywords,
   addProject,
   addSmartAlbum,
+  addStyle,
   addToAlbum,
   forgetItems as forgetCollectionItems,
   applyDescriptive,
@@ -18,6 +19,7 @@ import {
   removeCollection,
   removeFromAlbum,
   removeKeyword,
+  removeStyle,
   renameProject,
   restore,
   saveCatalog,
@@ -26,6 +28,7 @@ import {
   type CatalogState,
 } from '../services/catalog/catalog';
 import type { DescriptiveMetadata } from '../services/catalog/types';
+import type { PersonalStyle } from '../services/style/personalStyle';
 import { sortItems, type SortKey } from '../services/catalog/sort';
 import { DEFAULT_FILTER, matchesFilter, type BrowserFilter } from '../services/library';
 
@@ -54,6 +57,8 @@ export interface LibraryState {
   deleteCollection: (id: string) => void;
   /** Any other catalog change (an album made outside the current selection, for one). */
   updateCatalog: (fn: (c: CatalogState) => CatalogState) => void;
+  saveStyle: (style: PersonalStyle) => void;
+  deleteStyle: (id: string) => void;
   /** Call after photos are permanently deleted. */
   forgetItems: (ids: readonly string[]) => void;
   addKeywordsToSelection: (words: readonly string[]) => void;
@@ -142,6 +147,8 @@ export function useLibraryState({ items, setItems, selectedIds }: Args): Library
     newSmartAlbum: (name) => setCatalog((c) => addSmartAlbum(c, name, filter)),
     addSelectionToAlbum: (albumId) => setCatalog((c) => addToAlbum(c, albumId, selectedIds)),
     removeSelectionFromAlbum: (albumId) => setCatalog((c) => removeFromAlbum(c, albumId, selectedIds)),
+    saveStyle: (style) => setCatalog((c) => addStyle(c, style)),
+    deleteStyle: (id) => setCatalog((c) => removeStyle(c, id)),
     deleteCollection: (id) => setCatalog((c) => removeCollection(c, id)),
     updateCatalog: setCatalog,
     forgetItems: (ids) => setCatalog((c) => forgetCollectionItems(c, ids)),

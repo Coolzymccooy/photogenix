@@ -19,6 +19,7 @@ import { CreationModal } from './components/CreationModal';
 import { Toolbar } from './components/studio/Toolbar';
 import { ToolPanel } from './components/studio/ToolPanel';
 import { Browser } from './components/studio/Browser';
+import { MaskSurface, type SurfaceTool } from './components/studio/MaskSurface';
 import { Viewer, type CompareMode, type CropRect, type ViewerGesture, type ViewerHandle, type ZoomLevel } from './components/studio/Viewer';
 import { SurfacesDialog } from './components/studio/SurfacesDialog';
 import { ResizeHandle } from './components/studio/ResizeHandle';
@@ -42,10 +43,19 @@ import { announceValue } from './components/studio/controls';
 import { CURSOR_TOOLS, type CursorToolId } from './components/studio/cursorTools';
 import { TABS, type TabId } from './components/studio/toolCatalog';
 import { loadPixels, readPixel } from './components/studio/pixels';
+import { useExportRecipes } from './hooks/useExportRecipes';
+import { useStyleTools, type LookChange } from './hooks/useStyleTools';
+import { brushRadius, useLayers } from './hooks/useLayers';
+import { foldIntoLayer, viewThroughLayer } from './services/layers/layers';
+import { solveKeystone, type Guide } from './services/controls/keystoneGuides';
 import { useStudioKeys } from './hooks/useStudioKeys';
 import { useControlSurfaces } from './hooks/useControlSurfaces';
 import { getParam, nudgeParam, setParamNormalized, formatParam, withParam } from './services/controls/paramRegistry';
 import { neutralWhiteBalance } from './services/controls/whiteBalancePicker';
+import { viewToSource } from './services/refine/viewPoint';
+import { setPointer } from './services/refine/pointer';
+import { toggleDust } from './services/retouch/dust';
+import { DUST_SIZE, dustRadius } from './components/studio/refineBodies';
 import { displayToSource } from './services/controls/geometry';
 import type { SurfaceEvent } from './services/controls/surfaceMapping';
 import {
@@ -68,6 +78,7 @@ import {
 import { isTauriRuntime, listenMenuAction } from './services/desktopBridge';
 import { appendVariant, createBaseVariant, createDefaultRecipe, findVariantIdForCheckpoint, resolveActiveVariant } from './services/variantManager';
 import {
+  amendRecipe,
   createRecipeHistory,
   loadPersistedRecipe,
   persistRecipe,
@@ -133,6 +144,12 @@ const LOCAL_TOOLS = new Set<ToolType>([
   'enhance', 'clean', 'sharpness', 'watermark', 'smart-crop',
 ]);
 
+
+/** The image the engine develops for a photo: its active variant, or the imported file. */
+function developUrlOf(item: ProjectItem): string {
+  if (!item.variants || item.variants.length === 0) return item.processedUrl || item.originalUrl;
+  return resolveActiveVariant(item.variants, item.activeVariantId, item.originalUrl).url;
+}
 
 /**
  * Concurrency limiter for bulk operations.
@@ -209,6 +226,8 @@ const App: React.FC = () => {
     localStorage.setItem('pg.studio.layout.v1', JSON.stringify(layout));
   }, [layout]);
   const [showExposureWarning, setShowExposureWarning] = useState(false);
+  const [dustEditing, setDustEditing] = useState(false);
+  const [dustSize, setDustSize] = useState(DUST_SIZE.def);
   const [showGrid, setShowGrid] = useState(false);
   const [gridType, setGridType] = useState<GridType>('thirds');
   const [viewRect, setViewRect] = useState<ViewRect | null>(null);
@@ -365,21 +384,53 @@ const App: React.FC = () => {
   itemsRef.current = items;
 
   /**
-   * Applies a change to one photo's faces on its latest recipe, as its own undo step. Async tools call this when
-   * they finish, so edits made meanwhile (on any tab, or on another photo) are kept.
+   * Applies a change to one photo's latest recipe, as its own undo step. Async tools call this when they finish, so
+   * edits made meanwhile (on any tab, or on another photo) are kept.
    */
-  const updateFacesOf = useCallback((itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) => {
+  const updateRecipeOf = useCallback((itemId: string, update: (latest: EditRecipe) => EditRecipe | null) => {
     const item = itemsRef.current.find((i) => i.id === itemId);
     if (!item) return;
     const base = historiesRef.current[itemId] || createRecipeHistory(item.recipe || createDefaultRecipe());
-    const faces = update(base.present.faces);
-    if (!faces) return;
-    const updated = pushRecipe(base, sanitizeRecipe({ ...base.present, faces }));
+    const next = update(base.present);
+    if (!next) return;
+    const updated = pushRecipe(base, sanitizeRecipe(next));
     historiesRef.current = { ...historiesRef.current, [itemId]: updated };
     setRecipeHistories((prev) => ({ ...prev, [itemId]: updated }));
     setItems((prev) => prev.map((p) => (p.id === itemId ? { ...p, recipe: updated.present } : p)));
     void persistRecipe(itemId, updated.present).catch(() => {});
   }, []);
+
+  const recipeOf = useCallback((itemId: string): EditRecipe | null => {
+    const item = itemsRef.current.find((i) => i.id === itemId);
+    if (!item) return null;
+    return historiesRef.current[itemId]?.present ?? item.recipe ?? createDefaultRecipe();
+  }, []);
+
+  /** Match look and Personal style: each photo's look is one undo step, however often its amount changes. */
+  const applyLooks = useCallback((changes: readonly LookChange[]) => {
+    const updates = changes.flatMap(({ itemId, base, next }) => {
+      const item = itemsRef.current.find((i) => i.id === itemId);
+      if (!item) return [];
+      const history = historiesRef.current[itemId] || createRecipeHistory(item.recipe || createDefaultRecipe());
+      return [[itemId, amendRecipe(history, base, next)] as const];
+    });
+    const byId = new Map(updates);
+    historiesRef.current = { ...historiesRef.current, ...Object.fromEntries(byId) };
+    setRecipeHistories((prev) => ({ ...prev, ...Object.fromEntries(byId) }));
+    setDraftRecipes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !byId.has(id))));
+    setItems((prev) => prev.map((p) => (byId.has(p.id) ? { ...p, recipe: byId.get(p.id)!.present } : p)));
+    for (const [id, h] of updates) void persistRecipe(id, h.present).catch(() => {});
+  }, []);
+
+  const draftLook = useCallback((itemId: string, next: EditRecipe) => setDraftRecipes((prev) => ({ ...prev, [itemId]: next })), []);
+  const updateFacesOf = useCallback(
+    (itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) =>
+      updateRecipeOf(itemId, (latest) => {
+        const faces = update(latest.faces);
+        return faces && { ...latest, faces };
+      }),
+    [updateRecipeOf],
+  );
 
   const handleRecipeUndo = useCallback(() => {
     if (!currentItem || currentHistory.past.length === 0) return;
@@ -453,9 +504,7 @@ const App: React.FC = () => {
   // Live Rust/WASM engine preview + RGB histogram for the active photo
   const activeBaseUrlForDevelop = useMemo(() => {
     if (!currentItem || currentItem.mediaType !== 'image') return null;
-    const hasVariants = Boolean(currentItem.variants && currentItem.variants.length > 0);
-    if (!hasVariants) return currentItem.processedUrl || currentItem.originalUrl;
-    return resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl).url;
+    return developUrlOf(currentItem);
   }, [currentItem]);
 
   const getRawFileForItem = useCallback(async (item: ProjectItem): Promise<File> => {
@@ -523,6 +572,30 @@ const App: React.FC = () => {
     return source;
   }, [getRawFileForItem, nativeRawPreview]);
 
+  /** A raw file's preview is too small to judge focus on: the loupe decodes it at full size. */
+  const loupeBaseCurve = currentRecipe.base_curve;
+  const loadFullRaw = useCallback(async () => {
+    if (!nativeRawPreview) throw new Error('no raw file');
+    const file = await getRawFileForItem(nativeRawPreview);
+    const { jpegBytes } = await decodePreviewJpegDesktop(new Uint8Array(await file.arrayBuffer()), 0, nativeRawPreview.fileExtension, loupeBaseCurve);
+    return new Blob([jpegBytes as BlobPart], { type: 'image/jpeg' });
+    // Keyed on the photo itself: ratings and edits replace the item object but not the file.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nativeRawPreview?.id, getRawFileForItem, loupeBaseCurve]);
+  const previewBytes = useMemo(
+    () => (activeBaseUrlForDevelop ? async () => (await getDevelopPreviewSource(activeBaseUrlForDevelop, currentRecipe.base_curve)).bytes : null),
+    [activeBaseUrlForDevelop, getDevelopPreviewSource, currentRecipe.base_curve],
+  );
+  const layers = useLayers({ recipe: currentRecipe, photoId: currentItem?.id, cursorTool, onChange: updateCurrentRecipe, previewBytes });
+
+  // While a layer is selected, the Adjust tools (and hardware controls) show and edit that layer, not the photo.
+  const editedLayer = tab === 'adjust' ? layers.selected : null;
+  const panelRecipe = useMemo(() => (editedLayer === null ? currentRecipe : viewThroughLayer(currentRecipe, editedLayer)), [currentRecipe, editedLayer]);
+  const updatePanelRecipe = useCallback(
+    (next: EditRecipe, commit: boolean) => updateCurrentRecipe(editedLayer === null ? next : foldIntoLayer(currentRecipe, editedLayer, next), commit),
+    [currentRecipe, editedLayer, updateCurrentRecipe],
+  );
+
   /** Auto adjust: measure the preview with the chosen parts reset, then apply what the histogram calls for. */
   const handleAutoAdjust = useCallback(
     async (parts: readonly AutoPart[]) => {
@@ -539,6 +612,42 @@ const App: React.FC = () => {
     },
     [activeBaseUrlForDevelop, currentRecipe, getDevelopPreviewSource, updateCurrentRecipe],
   );
+
+  /** A library photo as the engine develops it, for measuring its look. Desktop RAW files are decoded like the preview. */
+  const lookSourceBytes = useCallback(
+    async (item: ProjectItem): Promise<Uint8Array> => {
+      const url = developUrlOf(item);
+      if (isTauriRuntime() && item.isRaw && url === item.originalUrl) {
+        const file = await getRawFileForItem(item);
+        const curve = recipeOf(item.id)?.base_curve ?? 'auto';
+        return (await decodePreviewJpegDesktop(new Uint8Array(await file.arrayBuffer()), 1600, item.fileExtension, curve)).jpegBytes;
+      }
+      return (await urlToPreviewData(url, 1024)).bytes;
+    },
+    [getRawFileForItem, recipeOf],
+  );
+
+  const lookFileBytes = useCallback(async (file: File): Promise<Uint8Array> => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const ext = getFileExtension(file.name);
+    if (!isTauriRuntime() || !NATIVE_PREVIEW_EXTENSIONS.includes(ext)) return bytes;
+    return (await decodePreviewJpegDesktop(bytes, 1600, ext, 'auto')).jpegBytes;
+  }, []);
+
+  const styleTools = useStyleTools({
+    items,
+    selectedIds,
+    currentItem,
+    styles: lib.catalog.styles,
+    onSaveStyle: lib.saveStyle,
+    recipeOf,
+    applyLooks,
+    draftLook,
+    sourceBytes: lookSourceBytes,
+    fileBytes: lookFileBytes,
+    announce: announceValue,
+  });
+  const exportRecipes = useExportRecipes();
 
   const revokeCurrentPreview = useCallback(() => {
     if (lastPreviewUrlRef.current) {
@@ -1220,6 +1329,7 @@ const App: React.FC = () => {
 
   const selectCursorTool = useCallback((id: CursorToolId) => {
     setCursorTool(id);
+    setDustEditing(false);
     const def = CURSOR_TOOLS.find((t) => t.id === id);
     if (def?.tab) setTab(def.tab);
     if (id === 'heal') setActiveTool('spot-heal-pro');
@@ -1264,30 +1374,32 @@ const App: React.FC = () => {
   );
 
   // Hardware sends bursts faster than React re-renders: accumulate on a ref, show as a draft, commit once settled.
-  const surfaceDraftRef = useRef<{ itemId: string; recipe: EditRecipe } | null>(null);
+  const surfaceDraftRef = useRef<{ target: string; recipe: EditRecipe } | null>(null);
   const surfaceCommitTimer = useRef<number | undefined>(undefined);
-  const updateRecipeRef = useRef(updateCurrentRecipe);
-  updateRecipeRef.current = updateCurrentRecipe;
-  const currentItemIdRef = useRef<string | undefined>(undefined);
-  currentItemIdRef.current = currentItem?.id;
+  const updateRecipeRef = useRef(updatePanelRecipe);
+  updateRecipeRef.current = updatePanelRecipe;
+  // What the hardware edits: the photo, or one of its layers.
+  const surfaceTarget = currentItem ? `${currentItem.id}|${editedLayer}` : undefined;
+  const surfaceTargetRef = useRef<string | undefined>(undefined);
+  surfaceTargetRef.current = surfaceTarget;
 
   const handleSurfaceEvent = useCallback(
     (e: SurfaceEvent) => {
       if (e.kind === 'param-absolute' || e.kind === 'param-relative') {
-        if (!currentItem) return;
+        if (!surfaceTarget) return;
         const def = getParam(e.id);
         const pending = surfaceDraftRef.current;
-        const base = pending && pending.itemId === currentItem.id ? pending.recipe : currentRecipe;
+        const base = pending && pending.target === surfaceTarget ? pending.recipe : panelRecipe;
         const next = e.kind === 'param-absolute' ? setParamNormalized(base, def, e.t) : nudgeParam(base, def, e.steps);
-        surfaceDraftRef.current = { itemId: currentItem.id, recipe: next };
-        updateCurrentRecipe(next, false);
+        surfaceDraftRef.current = { target: surfaceTarget, recipe: next };
+        updatePanelRecipe(next, false);
         announceValue(def.label, formatParam(def, next[def.key]));
         window.clearTimeout(surfaceCommitTimer.current);
         surfaceCommitTimer.current = window.setTimeout(() => {
           const settled = surfaceDraftRef.current;
           surfaceDraftRef.current = null;
-          // Switching photo within the window drops the draft rather than writing it to the wrong photo.
-          if (settled && settled.itemId === currentItemIdRef.current) updateRecipeRef.current(settled.recipe, true);
+          // Switching photo or layer within the window drops the draft rather than writing it to the wrong one.
+          if (settled && settled.target === surfaceTargetRef.current) updateRecipeRef.current(settled.recipe, true);
         }, 300);
         return;
       }
@@ -1329,10 +1441,10 @@ const App: React.FC = () => {
         }
       }
     },
-    [currentItem, currentRecipe, updateCurrentRecipe, handleRecipeUndo, handleRecipeRedo, stepSelection, updateSelected, tab],
+    [surfaceTarget, panelRecipe, updatePanelRecipe, handleRecipeUndo, handleRecipeRedo, stepSelection, updateSelected, tab],
   );
 
-  const surfaces = useControlSurfaces(currentRecipe, handleSurfaceEvent);
+  const surfaces = useControlSurfaces(panelRecipe, handleSurfaceEvent);
 
   // Real pixel size of the original (the viewer shows a downscaled preview).
   const originalUrlForSize = currentItem?.originalUrl ?? '';
@@ -1378,6 +1490,8 @@ const App: React.FC = () => {
     toggleTools: () => setShowTools((v) => !v),
     toggleBrowser: () => setShowBrowser((v) => !v),
     toggleFocusView: () => setFocusView((v) => !v),
+    toggleMask: () => layers.layer && layers.toggleOverlay(),
+    brushSize: layers.stepBrush,
     escape: () => {
       if (isSurfacesOpen) setIsSurfacesOpen(false);
       else if (isExportOpen) setIsExportOpen(false);
@@ -1396,7 +1510,19 @@ const App: React.FC = () => {
       if (!currentItem || !sourceUrl) return;
       try {
         // The click is on the transformed preview; sample the same spot in the untransformed active source.
-        const at = displayToSource(currentRecipe, { x: fx, y: fy });
+        const at = displayToSource(currentRecipe, { x: fx, y: fy }, sourceAspect ?? undefined);
+        if (cursorTool === 'colour' && previewBytes) {
+          // The bytes the engine starts from, so a colour mask made from the sample matches what the engine sees.
+          const url = URL.createObjectURL(new Blob([(await previewBytes()) as BlobPart]));
+          try {
+            const rgb = readPixel(await loadPixels(url), at.x, at.y);
+            layers.setSample([rgb[0], rgb[1], rgb[2]]);
+            announceValue('Colour', rgb.join(' '));
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+          return;
+        }
         const src = await loadPixels(sourceUrl);
         const wb = neutralWhiteBalance(readPixel(src, at.x, at.y));
         if (!wb) {
@@ -1410,8 +1536,41 @@ const App: React.FC = () => {
         setStatusError('Could not read that pixel');
       }
     },
-    [currentItem, currentRecipe, updateCurrentRecipe, activeBaseUrlForDevelop],
+    [currentItem, currentRecipe, updateCurrentRecipe, activeBaseUrlForDevelop, cursorTool, previewBytes, sourceAspect, layers.setSample],
   );
+
+  /** Dust and spots: a click on the photo adds a spot, or removes the one under it. */
+  const handleDustClick = useCallback(
+    (fx: number, fy: number) => {
+      const aspect = sourceAspect ?? 1.5;
+      const at = viewToSource(currentRecipe, { x: fx, y: fy }, aspect);
+      updateCurrentRecipe({ ...currentRecipe, dust_spots: toggleDust(currentRecipe.dust_spots, at, dustRadius(dustSize), aspect) }, true);
+    },
+    [currentRecipe, updateCurrentRecipe, sourceAspect, dustSize],
+  );
+  const dustMode = dustEditing && tab === 'refine';
+  const handleSampleNeutral = () => {
+    const wb = layers.sample && neutralWhiteBalance(layers.sample);
+    if (!wb) {
+      setStatusError('Pick a mid-tone grey, not black or white');
+      return;
+    }
+    updateCurrentRecipe({ ...currentRecipe, ...wb }, true);
+    announceValue('White balance', `${wb.temperature_k} K · ${wb.tint > 0 ? '+' : ''}${wb.tint}`);
+  };
+
+  const handleKeystone = (guides: readonly [Guide, Guide]) => {
+    const fix = sourceAspect ? solveKeystone(currentRecipe, sourceAspect, guides) : null;
+    if (!fix) {
+      announceValue('Keystone', 'no match');
+      return;
+    }
+    updateCurrentRecipe({ ...currentRecipe, ...fix }, true);
+    announceValue('Keystone', String(fix.keystone_v ?? fix.keystone_h));
+  };
+
+  const SURFACE_TOOLS: readonly SurfaceTool[] = ['brush', 'eraser', 'linear', 'radial', 'keystone'];
+  const surfaceTool = SURFACE_TOOLS.find((t) => t === cursorTool) ?? null;
 
   const hasVariants = Boolean(currentItem?.variants && currentItem.variants.length > 0);
   const activeVariant =
@@ -1558,7 +1717,7 @@ const App: React.FC = () => {
           <ToolPanel
             tab={tab}
             onTabChange={setTab}
-            recipe={currentRecipe}
+            recipe={panelRecipe}
             histogram={liveHistogram}
             captureInfo={captureInfo}
             sourceAspect={sourceAspect}
@@ -1567,16 +1726,40 @@ const App: React.FC = () => {
             itemCount={lib.projectItems.filter((i) => !i.trashedAt).length}
             selectedCount={selectedIds.length}
             hasCopied={copiedRecipe !== null}
-            onChangeRecipe={updateCurrentRecipe}
+            onChangeRecipe={updatePanelRecipe}
+            layers={layers}
+            layerList={currentRecipe.layers}
+            cursorTool={cursorTool}
+            onNeutral={handleSampleNeutral}
+            onArmBrush={(b) => {
+              setCursorTool('brush');
+              layers.arm(b);
+            }}
             onCopy={() => setCopiedRecipe({ ...currentRecipe })}
             onApplyCopied={handleApplyCopiedAdjustments}
             onOpenExport={() => setIsExportOpen(true)}
             onExportXmp={() => void handleExportXmp()}
             r3={r3Props}
             generateTools={generateTools}
+            styleTools={styleTools}
+            onDeleteStyle={lib.deleteStyle}
+            exportRecipes={exportRecipes}
             onAutoAdjust={handleAutoAdjust}
             photoUrl={activeBaseUrlForDevelop}
             onUpdateFaces={updateFacesOf}
+            refine={{
+              dust: {
+                editing: dustMode,
+                onEditing: (v) => {
+                  if (v && cursorTool === 'heal') setCursorTool('pan');
+                  setDustEditing(v);
+                },
+                size: dustSize,
+                onSize: setDustSize,
+              },
+              onUpdateRecipe: updateRecipeOf,
+              loadFull: nativeRawPreview ? loadFullRaw : undefined,
+            }}
           />
         )}
         <main className="pg-main flex flex-col flex-1 relative" aria-label="Photo">
@@ -1632,11 +1815,33 @@ const App: React.FC = () => {
               healRadius={spotRadius}
               onHeal={handleCoordinateSelect}
               ref={viewerRef}
-              pickMode={cursorTool === 'wb'}
-              onPick={handleViewerPick}
+              pickMode={dustMode || cursorTool === 'wb' || cursorTool === 'colour'}
+              onPick={dustMode ? handleDustClick : handleViewerPick}
+              onPointer={setPointer}
               gesture={viewerGesture}
               onCrop={handleViewerCrop}
               onStraighten={handleViewerStraighten}
+              renderOver={
+                sourceAspect
+                  ? (box) => (
+                      <MaskSurface
+                        box={box}
+                        tool={surfaceTool}
+                        recipe={currentRecipe}
+                        aspect={sourceAspect}
+                        radius={brushRadius(layers.brush)}
+                        hardness={layers.brush.hardness}
+                        mask={layers.layer?.mask ?? null}
+                        overlayUrl={layers.overlayUrl}
+                        renderedUrl={afterUrl}
+                        onStroke={layers.paint}
+                        onLinear={(linear) => layers.setGradient({ linear })}
+                        onRadial={(radial) => layers.setGradient({ radial })}
+                        onKeystone={handleKeystone}
+                      />
+                    )
+                  : undefined
+              }
               busyText={busyText}
               footer={footer}
               empty={sessionReady ? emptyState : <span className="pg-caption text-pg-text-3">Loading</span>}
@@ -1704,6 +1909,7 @@ const App: React.FC = () => {
         sourceUrl={activeBaseUrlForDevelop}
         sourceFilename={currentItem?.fileName ?? (currentItem ? `photo_${currentItem.id.slice(0, 6)}.${currentItem.fileExtension || 'jpg'}` : 'photo.jpg')}
         variantLabel={currentItem?.variants?.find((v) => v.id === currentItem.activeVariantId)?.label || 'V1'}
+        exportRecipes={exportRecipes}
         recipe={currentRecipe}
         xmpPacket={currentItem && (exportMeta.embed || exportMeta.sidecar) ? buildXmpSidecar(toPortable(currentItem), currentRecipe) : undefined}
         writeSidecar={exportMeta.sidecar}

@@ -25,9 +25,19 @@ import { CollectionsBody, FiltersBody, KeywordsBody, MetadataBody, ProjectsBody 
 import { AutoBody, BlackWhiteBody, ColourEditorBody, CurveBody } from './colourBodies';
 import { FACE_SLIDERS, FaceSlidersBody, FacesBody, type FaceTarget } from './retouchBodies';
 import { FavouritesBody, GalleriesBody, OrdersBody } from './deliverBodies';
+import { DustBody, FocusLoupeBody, type DustState, type UpdateRecipeOf } from './refineBodies';
 import { withFaceSetting } from '../../services/retouch/faceRegions';
 import type { AutoPart } from '../../services/colour/autoAdjust';
+import { MatchLookBody, PersonalStyleBody } from './styleBodies';
+import { WatermarkBody } from './WatermarkBody';
+import type { StyleToolsState } from '../../hooks/useStyleTools';
+import type { ExportRecipesState } from '../../hooks/useExportRecipes';
 import { neutralColourTools } from '../../services/variantManager';
+import { LayersBody, StyleBrushesBody } from './layerBodies';
+import type { CursorToolId } from './cursorTools';
+import type { LayersState } from '../../hooks/useLayers';
+import type { AdjustmentLayer } from '../../services/generated/AdjustmentLayer';
+import type { StyleBrush } from '../../services/layers/styleBrushes';
 import { ExportMetadataBody, GridBody, HotFolderBody, ImportBody, NavigatorBody, SmartSearchBody, type R3Props } from './r3Bodies';
 
 const TAB_ICONS: Record<TabId, React.ComponentType<{ size?: number }>> = {
@@ -78,12 +88,26 @@ export interface ToolPanelProps {
   onExportXmp: () => void;
   r3: R3Props;
   generateTools: React.ReactNode;
+  styleTools: StyleToolsState;
+  onDeleteStyle: (id: string) => void;
+  exportRecipes: ExportRecipesState;
   onAutoAdjust: (parts: readonly AutoPart[]) => Promise<void>;
   /** The unedited photo the engine works from (face regions are found on it). */
   photoUrl: string | null;
   /** Applies an async result to a photo's latest faces (see App `updateFacesOf`). */
   onUpdateFaces: (itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) => void;
+  /** Refine tools: Dust and spots, Focus loupe. */
+  refine: { dust: DustState; onUpdateRecipe: UpdateRecipeOf; loadFull?: () => Promise<Blob> };
+  /** Local adjustments. While a layer is selected, `recipe` on the Adjust tab shows that layer's values. */
+  layers: LayersState;
+  layerList: readonly AdjustmentLayer[];
+  cursorTool: CursorToolId;
+  onNeutral: () => void;
+  onArmBrush: (b: StyleBrush) => void;
 }
+
+/** Cursor tools whose settings live in Layers and masks. */
+const LAYER_CURSORS: ReadonlySet<CursorToolId> = new Set(['brush', 'eraser', 'linear', 'radial', 'colour']);
 
 /** Tools whose settings are not slider params: what their reset button puts back. */
 const CUSTOM_RESETS: Partial<Record<string, () => Partial<EditRecipe>>> = {
@@ -96,6 +120,7 @@ const CUSTOM_RESETS: Partial<Record<string, () => Partial<EditRecipe>>> = {
     return { hsl_hue, hsl_saturation, hsl_lightness };
   },
   'adjust.black-white': () => ({ bw_enabled: false }),
+  'refine.dust': () => ({ dust_spots: [] }),
 };
 
 export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
@@ -119,6 +144,11 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
       return next;
     });
   }, []);
+
+  const { cursorTool } = props;
+  useEffect(() => {
+    if (LAYER_CURSORS.has(cursorTool)) setOpen((prev) => (prev.has('adjust.layers') ? prev : new Set([...prev, 'adjust.layers'])));
+  }, [cursorTool]);
 
   const resetTool = (t: ToolDef) => {
     const next = (t.params ?? []).reduce((r, id) => {
@@ -194,6 +224,23 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
             onUpdateFaces={props.onUpdateFaces}
           />
         );
+      case 'dust':
+        return (
+          <DustBody
+            recipe={recipe}
+            itemId={props.currentItem?.id ?? null}
+            photoUrl={props.photoUrl}
+            dust={props.refine.dust}
+            onChange={onChangeRecipe}
+            onUpdateRecipe={props.refine.onUpdateRecipe}
+          />
+        );
+      case 'focus-loupe':
+        return <FocusLoupeBody recipe={recipe} photoUrl={props.photoUrl} loadFull={props.refine.loadFull} />;
+      case 'layers':
+        return <LayersBody layers={props.layers} list={props.layerList} cursorTool={cursorTool} hasPhoto={Boolean(props.currentItem)} onNeutral={props.onNeutral} />;
+      case 'style-brushes':
+        return <StyleBrushesBody layers={props.layers} hasPhoto={Boolean(props.currentItem)} onArm={props.onArmBrush} />;
       case 'histogram':
         return <HistogramBody histogram={props.histogram} captureInfo={props.captureInfo} />;
       case 'base-curve':
@@ -234,6 +281,12 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
         return <FavouritesBody />;
       case 'deliver-orders':
         return <OrdersBody />;
+      case 'match-look':
+        return <MatchLookBody match={props.styleTools.match} />;
+      case 'personal-style':
+        return <PersonalStyleBody personal={props.styleTools.personal} onDelete={props.onDeleteStyle} />;
+      case 'watermark':
+        return <WatermarkBody recipes={props.exportRecipes} photoUrl={props.r3.navigator.imageUrl} />;
       case 'generate':
         return props.generateTools;
       case 'export':
@@ -274,6 +327,7 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
       </div>
       <div className="pg-panel-title">
         <span>{activeTab.label}</span>
+        {tab === 'adjust' && props.layers.layer && <span className="pg-tool-state truncate">{props.layers.layer.name}</span>}
         {plannedCount > 0 && (
           <span className="pg-tool-state" title={`${plannedCount} tools planned for later releases`}>
             {tools.length - plannedCount} of {tools.length} ready

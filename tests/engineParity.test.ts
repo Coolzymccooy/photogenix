@@ -5,6 +5,7 @@ import { execFileSync } from 'child_process';
 import sharp from 'sharp';
 import { instantiateWasmEngine } from '../services/engineClient';
 import type { EditRecipe } from '../services/generated/EditRecipe';
+import { emptyMask, neutralAdjustments, newLayer } from '../services/layers/layers';
 
 const root = process.cwd();
 const WASM_PATH = path.join(root, 'target/wasm32-unknown-unknown/release/photogenix_engine_wasm.wasm');
@@ -91,6 +92,40 @@ const TEST_RECIPE: EditRecipe = {
       blemish_spots: [],
     },
   ],
+  // Refine tools, on.
+  dust_spots: [[0.2, 0.2, 0.01]],
+  fringe_purple: 80,
+  fringe_purple_from: 200,
+  fringe_purple_to: 20,
+  fringe_green: 60,
+  fringe_green_from: 60,
+  fringe_green_to: 180,
+  moire: 70,
+  moire_size: 40,
+  // Local adjustments: every mask shape and most adjustments, so native and WASM must agree on layers too.
+  layers: [
+    newLayer('Brush', {
+      opacity: 80,
+      mask: {
+        ...emptyMask(),
+        strokes: [
+          { points: [[0.2, 0.3], [0.5, 0.45], [0.7, 0.2]], radius: 0.08, hardness: 30, flow: 70, erase: false },
+          { points: [[0.5, 0.4]], radius: 0.05, hardness: 0, flow: 100, erase: true },
+        ],
+        range: { luma_min: 10, luma_max: 85, luma_feather: 15, colour: [0.8, 0.6, 0.5], colour_tolerance: 70 },
+      },
+      adjust: { ...neutralAdjustments(), exposure_ev: 0.4, clarity: 50, smooth: 30, temperature_k: 6000, hsl_saturation: [20, 10, 0, 0, 0, -10, 0, 0] },
+    }),
+    newLayer('Gradients', {
+      mask: {
+        ...emptyMask(),
+        linear: { start: [0.1, 0.1], end: [0.6, 0.7] },
+        radial: { centre: [0.6, 0.5], radius: [0.3, 0.2], angle: 25, feather: 60 },
+        invert: true,
+      },
+      adjust: { ...neutralAdjustments(), exposure_ev: -0.5, curve_rgb: [[0, 0.05], [1, 0.95]], dehaze: 20 },
+    }),
+  ],
 };
 
 describe('Native Rust vs WASM engine parity', () => {
@@ -125,6 +160,13 @@ describe('Native Rust vs WASM engine parity', () => {
     expect(wasmRgba.length).toBeGreaterThan(0);
     expect(wasmRgba.length).toBe(nativeRgba.length);
     expect(Buffer.compare(Buffer.from(wasmRgba), Buffer.from(nativeRgba))).toBe(0);
+
+    // The mask overlay covers the same picture, partly.
+    const mask = wasm.layerMask(imgBytes, TEST_RECIPE, 0);
+    expect(mask.alpha.length).toBe(wasmRgba.length / 4);
+    expect(mask.alpha.some((v) => v > 100)).toBe(true);
+    expect(mask.alpha.some((v) => v === 0)).toBe(true);
+    expect(() => wasm.layerMask(imgBytes, TEST_RECIPE, 9)).toThrow();
 
     // 2. Histogram parity
     const wasmHist = wasm.computeHistogram(imgBytes, TEST_RECIPE);
@@ -186,5 +228,5 @@ describe('Native Rust vs WASM engine parity', () => {
       expect(framed.height).toBeGreaterThanOrEqual(1);
       expect(framed.rgba.length).toBe(framed.width * framed.height * 4);
     }
-  }, 60_000);
+  }, 120_000);
 });

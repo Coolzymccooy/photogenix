@@ -16,6 +16,25 @@ fn default_one() -> f32 {
 fn default_255() -> f32 {
     255.0
 }
+/// Hue ranges the fringing tool starts with (degrees): violet to magenta, and green.
+const FRINGE_PURPLE: [f32; 2] = [245.0, 330.0];
+const FRINGE_GREEN: [f32; 2] = [90.0, 170.0];
+const MOIRE_SIZE: f32 = 50.0;
+fn default_fringe_purple_from() -> f32 {
+    FRINGE_PURPLE[0]
+}
+fn default_fringe_purple_to() -> f32 {
+    FRINGE_PURPLE[1]
+}
+fn default_fringe_green_from() -> f32 {
+    FRINGE_GREEN[0]
+}
+fn default_fringe_green_to() -> f32 {
+    FRINGE_GREEN[1]
+}
+fn default_moire_size() -> f32 {
+    MOIRE_SIZE
+}
 
 /// Colour editor bands, in hue order: red, orange, yellow, green, aqua, blue, purple, magenta.
 pub const HSL_BANDS: usize = 8;
@@ -27,6 +46,9 @@ pub const MAX_FACES: usize = 8;
 pub const MAX_REGION_POINTS: usize = 64;
 /// Most blemish spots one face keeps.
 pub const MAX_BLEMISH_SPOTS: usize = 60;
+/// Most dust spots one photo keeps, and the largest radius of one (a share of image width).
+pub const MAX_DUST_SPOTS: usize = 200;
+pub const MAX_DUST_RADIUS: f32 = 0.03;
 
 /// One face's retouch: its regions, found by the face landmarker and normalised to the uncropped source image
 /// (x and y 0-1), and its sliders (0-100). An iris is `[centre x, centre y, radius as a share of image width]`.
@@ -309,6 +331,34 @@ pub struct EditRecipe {
     // --- Per-face retouch (v4) ---
     #[serde(default)]
     pub faces: Vec<FaceRetouch>,
+
+    // --- Refine tools (v4): dust and spots, colour fringing, colour moiré ---
+    /// Spots to heal anywhere in the photo: `[centre x, centre y, radius as a share of image width]`, normalised to
+    /// the uncropped source. Healed by the inpainting step before the engine runs, like blemish spots.
+    #[serde(default)]
+    pub dust_spots: Vec<[f32; 3]>,
+    /// Purple fringe removal (0-100) and the hues it covers, in degrees; from above to wraps past red.
+    #[serde(default)]
+    pub fringe_purple: f32,
+    #[serde(default = "default_fringe_purple_from")]
+    pub fringe_purple_from: f32,
+    #[serde(default = "default_fringe_purple_to")]
+    pub fringe_purple_to: f32,
+    /// Green fringe removal (0-100) and the hues it covers.
+    #[serde(default)]
+    pub fringe_green: f32,
+    #[serde(default = "default_fringe_green_from")]
+    pub fringe_green_from: f32,
+    #[serde(default = "default_fringe_green_to")]
+    pub fringe_green_to: f32,
+    /// Colour moiré removal (0-100) and how wide a colour band it reaches (0-100).
+    #[serde(default)]
+    pub moire: f32,
+    #[serde(default = "default_moire_size")]
+    pub moire_size: f32,
+    // --- Local adjustments: layers in the order they apply (see `layers`) ---
+    #[serde(default)]
+    pub layers: Vec<crate::layers::AdjustmentLayer>,
 }
 
 impl Default for EditRecipe {
@@ -368,6 +418,16 @@ impl Default for EditRecipe {
             bw_blue: 0.0,
             bw_magenta: 0.0,
             faces: Vec::new(),
+            dust_spots: Vec::new(),
+            fringe_purple: 0.0,
+            fringe_purple_from: FRINGE_PURPLE[0],
+            fringe_purple_to: FRINGE_PURPLE[1],
+            fringe_green: 0.0,
+            fringe_green_from: FRINGE_GREEN[0],
+            fringe_green_to: FRINGE_GREEN[1],
+            moire: 0.0,
+            moire_size: MOIRE_SIZE,
+            layers: Vec::new(),
         }
     }
 }
@@ -489,6 +549,22 @@ impl EditRecipe {
             bw_blue: clamp_finite(self.bw_blue, -100.0, 100.0, 0.0),
             bw_magenta: clamp_finite(self.bw_magenta, -100.0, 100.0, 0.0),
             faces: self.faces.iter().take(MAX_FACES).map(FaceRetouch::sanitized).collect(),
+            dust_spots: self
+                .dust_spots
+                .iter()
+                .filter(|s| s.iter().all(|v| v.is_finite()))
+                .take(MAX_DUST_SPOTS)
+                .map(|s| [s[0].clamp(0.0, 1.0), s[1].clamp(0.0, 1.0), s[2].clamp(0.0, MAX_DUST_RADIUS)])
+                .collect(),
+            fringe_purple: clamp_finite(self.fringe_purple, 0.0, 100.0, 0.0),
+            fringe_purple_from: wrap_hue(self.fringe_purple_from),
+            fringe_purple_to: wrap_hue(self.fringe_purple_to),
+            fringe_green: clamp_finite(self.fringe_green, 0.0, 100.0, 0.0),
+            fringe_green_from: wrap_hue(self.fringe_green_from),
+            fringe_green_to: wrap_hue(self.fringe_green_to),
+            moire: clamp_finite(self.moire, 0.0, 100.0, 0.0),
+            moire_size: clamp_finite(self.moire_size, 0.0, 100.0, MOIRE_SIZE),
+            layers: crate::layers::sanitize_layers(&self.layers),
         }
     }
 

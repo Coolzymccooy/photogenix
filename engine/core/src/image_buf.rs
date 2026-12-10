@@ -3,6 +3,7 @@ use crate::color::{
     u8_srgb_to_linear_u16,
 };
 use crate::recipe::{EditRecipe, HistogramData, ImageInfo};
+use crate::watermark::{apply_watermark, Watermark};
 use image::codecs::jpeg::JpegEncoder;
 use image::metadata::Orientation;
 use image::{DynamicImage, GenericImageView, ImageDecoder, ImageFormat, ImageReader};
@@ -479,15 +480,37 @@ fn apply_spatial_detail(buf: &mut [[f32; 3]], width: usize, height: usize, rcp: 
     }
 }
 
-/// Core float linear renderer shared by `render_linear16`, `render_rgba8`, and exports.
-fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec<[f32; 3]>) {
-    let rcp = recipe.sanitized();
+/// The photo a recipe's colour stages start from: base curve, face retouch, then crop and rotation.
+fn prepare_picture(src: &LinearImage16, rcp: &EditRecipe) -> LinearImage16 {
     let base = (src.is_raw && rcp.base_curve == crate::recipe::BaseCurve::Auto)
         .then(|| crate::color::apply_raw_base_curve(src));
     let src = base.as_ref().unwrap_or(src);
+    // Lens fringes and moiré go first, while their sizes still relate to the whole frame.
+    let refined = crate::refine::apply(src, rcp);
+    let src = refined.as_ref().unwrap_or(src);
     // Faces are retouched on the source, before crop and rotation, because their regions are in source coordinates.
     let retouched = crate::retouch::apply_faces(src, &rcp.faces);
-    let geom = apply_geometry(retouched.as_ref().unwrap_or(src), &rcp);
+    apply_geometry(retouched.as_ref().unwrap_or(src), rcp)
+}
+
+/// Mask of one adjustment layer over the rendered picture: width, height and one byte per pixel (0-255).
+/// `None` when the recipe has no such layer. Opacity and visibility are left out: this is what the mask covers.
+pub fn layer_mask_alpha(src: &LinearImage16, recipe: &EditRecipe, layer: usize) -> Option<(u32, u32, Vec<u8>)> {
+    let rcp = recipe.sanitized();
+    let mask = &rcp.layers.get(layer)?.mask;
+    let picture = prepare_picture(src, &rcp);
+    let canvas = crate::layers::Canvas { src_w: src.width, src_h: src.height, picture: &picture, recipe: &rcp };
+    let alpha = match canvas.weights(mask) {
+        Some(weights) => weights.iter().map(|m| (m * 255.0).round() as u8).collect(),
+        None => vec![0; picture.pixels.len() / 3],
+    };
+    Some((picture.width, picture.height, alpha))
+}
+
+/// Core float linear renderer shared by `render_linear16`, `render_rgba8`, and exports.
+fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec<[f32; 3]>) {
+    let rcp = recipe.sanitized();
+    let geom = prepare_picture(src, &rcp);
     let w = geom.width as usize;
     let h = geom.height as usize;
 
@@ -505,6 +528,8 @@ fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec
             None => base,
         });
     }
+
+    crate::layers::Canvas { src_w: src.width, src_h: src.height, picture: &geom, recipe: &rcp }.apply(&mut linear);
 
     apply_spatial_detail(&mut linear, w, h, &rcp);
 
@@ -651,13 +676,27 @@ pub fn export_jpeg(
     recipe: &EditRecipe,
     quality: u8,
 ) -> Result<Vec<u8>, EngineError> {
-    let (w, h, rgba) = render_rgba8_with_dims(src, recipe);
-    let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
-    for px in rgba.as_chunks::<4>().0 {
-        rgb.push(px[0]);
-        rgb.push(px[1]);
-        rgb.push(px[2]);
+    export_jpeg_marked(src, recipe, quality, None)
+}
+
+/// The finished photo in linear light, with the watermark blended in when there is one.
+fn render_for_export(src: &LinearImage16, recipe: &EditRecipe, mark: Option<&Watermark>) -> (u32, u32, Vec<[f32; 3]>) {
+    let (w, h, mut linear) = render_linear_f32(src, recipe);
+    if let Some(m) = mark {
+        apply_watermark(&mut linear, w, h, m);
     }
+    (w, h, linear)
+}
+
+/// `export_jpeg` with an optional watermark.
+pub fn export_jpeg_marked(
+    src: &LinearImage16,
+    recipe: &EditRecipe,
+    quality: u8,
+    mark: Option<&Watermark>,
+) -> Result<Vec<u8>, EngineError> {
+    let (w, h, linear) = render_for_export(src, recipe, mark);
+    let rgb: Vec<u8> = linear.into_iter().flatten().map(linear_f32_to_srgb_u8).collect();
     let mut out = Vec::new();
     let q = quality.clamp(1, 100);
     let mut encoder = JpegEncoder::new_with_quality(&mut out, q);
@@ -669,7 +708,16 @@ pub fn export_jpeg(
 
 /// Full-resolution 16-bit sRGB TIFF export from the crate.
 pub fn export_tiff16(src: &LinearImage16, recipe: &EditRecipe) -> Result<Vec<u8>, EngineError> {
-    let (w, h, linear) = render_linear_f32(src, recipe);
+    export_tiff16_marked(src, recipe, None)
+}
+
+/// `export_tiff16` with an optional watermark.
+pub fn export_tiff16_marked(
+    src: &LinearImage16,
+    recipe: &EditRecipe,
+    mark: Option<&Watermark>,
+) -> Result<Vec<u8>, EngineError> {
+    let (w, h, linear) = render_for_export(src, recipe, mark);
     let mut srgb16 = Vec::with_capacity(linear.len() * 3);
     for px in linear {
         for c in px {
