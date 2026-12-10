@@ -43,6 +43,9 @@ export type ToolKind =
   | 'auto'
   | 'faces'
   | 'face-sliders'
+  | 'deliver-galleries'
+  | 'deliver-favourites'
+  | 'deliver-orders'
   | 'planned';
 
 export interface ToolDef {
@@ -216,10 +219,10 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   planned('export', 'proofing', 'Proofing', 5),
 
   // Deliver
-  planned('deliver', 'galleries', 'Client galleries', 8),
+  { id: 'deliver.galleries', tab: 'deliver', label: 'Client galleries', kind: 'deliver-galleries', openByDefault: true },
   planned('deliver', 'find-me', 'Find me', 8),
-  planned('deliver', 'favourites', 'Favourites', 8),
-  planned('deliver', 'orders', 'Orders and prints', 8),
+  { id: 'deliver.favourites', tab: 'deliver', label: 'Favourites', kind: 'deliver-favourites', openByDefault: true },
+  { id: 'deliver.orders', tab: 'deliver', label: 'Orders and prints', kind: 'deliver-orders', openByDefault: true },
 ]);
 
 export function toolsForTab(tab: TabId): readonly ToolDef[] {

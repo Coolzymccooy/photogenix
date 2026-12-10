@@ -24,6 +24,7 @@ import { BaseCurveBody, CopyApplyBody, CropBody, HistogramBody, PresetsBody, Rot
 import { CollectionsBody, FiltersBody, KeywordsBody, MetadataBody, ProjectsBody } from './libraryTools';
 import { AutoBody, BlackWhiteBody, ColourEditorBody, CurveBody } from './colourBodies';
 import { FACE_SLIDERS, FaceSlidersBody, FacesBody, type FaceTarget } from './retouchBodies';
+import { FavouritesBody, GalleriesBody, OrdersBody } from './deliverBodies';
 import { withFaceSetting } from '../../services/retouch/faceRegions';
 import type { AutoPart } from '../../services/colour/autoAdjust';
 import { neutralColourTools } from '../../services/variantManager';
@@ -227,6 +228,12 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
         return <NavigatorBody p={props.r3} />;
       case 'export-metadata':
         return <ExportMetadataBody p={props.r3} />;
+      case 'deliver-galleries':
+        return <GalleriesBody />;
+      case 'deliver-favourites':
+        return <FavouritesBody />;
+      case 'deliver-orders':
+        return <OrdersBody />;
       case 'generate':
         return props.generateTools;
       case 'export':
