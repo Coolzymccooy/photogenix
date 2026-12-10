@@ -84,6 +84,13 @@ test('order and selection survive a reload', async ({ page }) => {
   await expect(page.locator('.pg-cell.is-selected .pg-cell-name')).toHaveText(selected);
 });
 
+test('photos survive a reload straight after the import', async ({ page }) => {
+  await openApp(page);
+  await importPhotos(page);
+  await page.reload();
+  await expect(page.locator('.pg-cell')).toHaveCount(3, { timeout: 30_000 });
+});
+
 test('crop and straighten work on the image', async ({ page }) => {
   await openApp(page);
   await importPhotos(page);

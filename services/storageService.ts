@@ -8,6 +8,9 @@ const BLOB_STORE_NAME = 'media_blobs';
 // Memory cache to prevent constant re-generation of Blob URLs
 const urlRegistry = new Map<string, string>();
 
+/** The open connection, kept so a save while the page is closing can start at once instead of waiting for a new one. */
+let liveDb: IDBDatabase | null = null;
+
 /**
  * Revoke all blob URLs for a given item (cleanup on removal)
  */
@@ -22,6 +25,7 @@ function revokeItemUrls(id: string) {
 
 export const StorageService = {
   openDB: (): Promise<IDBDatabase> => {
+    if (liveDb) return Promise.resolve(liveDb);
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, 5);
 
@@ -35,7 +39,19 @@ export const StorageService = {
         }
       };
 
-      request.onsuccess = (event) => resolve((event.target as IDBOpenDBRequest).result);
+      request.onsuccess = (event) => {
+        const db = (event.target as IDBOpenDBRequest).result;
+        const forget = () => {
+          if (liveDb === db) liveDb = null;
+        };
+        db.onclose = forget;
+        db.onversionchange = () => {
+          forget();
+          db.close();
+        };
+        liveDb = db;
+        resolve(db);
+      };
       request.onerror = (event) => reject(`IndexedDB error: ${(event.target as IDBOpenDBRequest).error}`);
     });
   },
@@ -169,7 +185,8 @@ export const StorageService = {
 
   saveWorkspace: async (items: ProjectItem[]): Promise<void> => {
     try {
-      const db = await StorageService.openDB();
+      // No await when the connection is open: the page may be closing, and nothing after an await would run.
+      const db = liveDb ?? (await StorageService.openDB());
       const tx = db.transaction([STORE_NAME], 'readwrite');
       const itemStore = tx.objectStore(STORE_NAME);
       itemStore.clear();
@@ -177,8 +194,9 @@ export const StorageService = {
         // Strip non-serializable fields if any
         itemStore.put(JSON.parse(JSON.stringify(item)));
       }
+      tx.commit?.();
     } catch (err) {
-      console.warn("Auto-save metadata failed silently");
+      console.warn("Workspace save failed", err);
     }
   },
 

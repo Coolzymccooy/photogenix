@@ -308,9 +308,17 @@ const App: React.FC = () => {
 
 
   const saveTimeout = useRef<any>(null);
+  const savedIdsRef = useRef('');
   useEffect(() => {
     if (saveTimeout.current) clearTimeout(saveTimeout.current);
     if (items.length > 0 && sessionReady) {
+      // Added or removed photos are saved at once: face finding keeps resetting the delay below on a busy machine,
+      // and a reload before it ran lost the import.
+      const ids = items.map((i) => i.id).join();
+      if (ids !== savedIdsRef.current) {
+        savedIdsRef.current = ids;
+        void StorageService.saveWorkspace(items);
+      }
       saveTimeout.current = setTimeout(() => {
         StorageService.saveWorkspace(items);
       }, 800);
