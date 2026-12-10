@@ -7,9 +7,12 @@
   ],
   "permissions": [
     "core:default",
+    "core:webview:allow-print",
     "dialog:default",
     "fs:default",
     "opener:default",
-    "fs:allow-write-file"
+    "fs:allow-write-file",
+    "fs:allow-mkdir",
+    "fs:allow-exists"
   ]
 }

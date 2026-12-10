@@ -31,6 +31,8 @@ import { readImportMetadata, readSidecars, baseKey, isSidecar, pairKey } from '.
 import { routeHotFolderFiles } from './services/catalog/hotFolderPairing';
 import { analysePhoto } from './services/review/analysePhoto';
 import { useDescribe } from './hooks/useDescribe';
+import { DeliverContext, useDeliverState } from './hooks/useDeliver';
+import type { PhotoSource } from './services/deliver/render';
 import { buildXmpSidecar, sidecarNameFor } from './services/catalog/xmp';
 import { captureLine } from './services/catalog/exif';
 import { indexByFileName, matchPhoto, readLightroomCatalog } from './services/catalog/lrcat';
@@ -522,6 +524,33 @@ const App: React.FC = () => {
     return new File([fetchedBlob], `upload.${ext}`, { type: fetchedBlob.type || "application/octet-stream" });
   }, []);
 
+  /** What a gallery or print order renders from: the camera file on desktop, else the active version of the photo. */
+  const getDeliverSource = useCallback(async (item: ProjectItem): Promise<PhotoSource> => {
+    const isOriginal = !item.activeVariantId || item.activeVariantId === 'v0-original';
+    if (isTauriRuntime() && isOriginal && (item.isRaw || NATIVE_PREVIEW_EXTENSIONS.includes(item.fileExtension || ''))) {
+      const file = await getRawFileForItem(item);
+      return { bytes: new Uint8Array(await file.arrayBuffer()), fileExtension: item.fileExtension };
+    }
+    const url = item.variants?.length
+      ? resolveActiveVariant(item.variants, item.activeVariantId, item.originalUrl).url
+      : item.processedUrl || item.originalUrl;
+    // An empty URL would fetch the app's own page.
+    if (!url) throw new Error('This photo is not ready yet');
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`Photo fetch failed (${resp.status})`);
+    return { bytes: new Uint8Array(await resp.arrayBuffer()) };
+  }, [getRawFileForItem]);
+
+  const deliver = useDeliverState({
+    items,
+    setItems,
+    lib,
+    selectedIds,
+    selectPhotos: setSelectedIds,
+    getSource: getDeliverSource,
+    onError: setStatusError,
+  });
+
   const nativeRawPreview = isTauriRuntime() && currentItem?.isRaw && activeBaseUrlForDevelop === currentItem.originalUrl
     ? currentItem
     : null;
@@ -907,7 +936,14 @@ const App: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragOver(false);
-    const files = Array.from(e.dataTransfer.files);
+    const dropped = Array.from(e.dataTransfer.files);
+    // A client's response file goes to the Deliver tab.
+    const responses = dropped.filter((f) => /\.json$/i.test(f.name));
+    const files = dropped.filter((f) => !responses.includes(f));
+    if (responses.length > 0) {
+      setTab('deliver');
+      void deliver.importFiles(responses);
+    }
     if (files.length > 0) {
       const imageFiles = files.filter((f) => isSupportedPhotoFile(f) || isSidecar(f));
       const hadVideo = files.some(f => f.type.startsWith('video/'));
@@ -920,7 +956,7 @@ const App: React.FC = () => {
         setStatusError("Unsupported file type — drop JPEG, PNG, TIFF, WebP, HEIC, or camera RAW files.");
       }
     }
-  }, [processFiles]);
+  }, [processFiles, deliver]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -1645,6 +1681,7 @@ const App: React.FC = () => {
 
   return (
     <LibraryContext.Provider value={lib}>
+    <DeliverContext.Provider value={deliver}>
     <div
       className={`pg-shell ${focusView ? 'is-focus' : ''}`}
       style={{ '--pg-panel-w': `${layout.panel}px`, '--pg-browser-w': `${layout.browser}px` } as React.CSSProperties}
@@ -1893,6 +1930,7 @@ const App: React.FC = () => {
         <CreationModal isOpen={isCreationOpen} onClose={() => setIsCreationOpen(false)} onCreate={() => {}} isProcessing={isProcessing} imageCount={selectedIds.length} />
       )}
     </div>
+    </DeliverContext.Provider>
     </LibraryContext.Provider>
   );
 };

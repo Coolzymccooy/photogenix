@@ -1,0 +1,42 @@
+/* Deliver tab: client galleries, favourites, orders. Tokens only, no raw colours, except the Gallery Paper sheet. */
+/* White on the accent, as in PRODUCT_DESIGN_SYSTEM.md section 4.4: the shared primary chip's grey text is under AA. */
+:is([data-tool-id^='deliver.'], .pg-order-dialog) .pg-chip-btn.is-primary { color: #FFFFFF; }
+.pg-date { color-scheme: dark; }
+.pg-textarea { height: 72px; padding: 4px 6px; resize: vertical; }
+.pg-under-label { margin-left: 84px; }
+.pg-check { display: inline-flex; align-items: center; gap: 6px; min-height: var(--pg-row); font-size: var(--pg-fs-xs); color: var(--pg-text-2); }
+.pg-progress { height: 4px; min-width: 0; accent-color: var(--pg-accent-line); }
+.pg-tip { position: fixed; z-index: 400; width: 260px; padding: 8px 10px; border: 1px solid var(--pg-hairline); border-radius: 4px; background: var(--pg-elevated); color: var(--pg-text); font-size: var(--pg-fs-sm); line-height: 16px; pointer-events: none; }
+.pg-deliver-client { padding-top: 4px; border-top: 1px solid var(--pg-hairline); }
+.pg-deliver-photos { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; font-size: var(--pg-fs-xs); }
+.pg-deliver-photos li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; align-items: center; padding: 2px 0; }
+.pg-deliver-thumb { width: 40px; height: 40px; border-radius: 2px; background: var(--pg-sunken); overflow: hidden; }
+.pg-deliver-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.pg-deliver-comment { display: block; font-size: var(--pg-fs-xs); line-height: 16px; color: var(--pg-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pg-price-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 72px 24px; gap: 4px; align-items: center; min-height: 28px; }
+.pg-order-lines { table-layout: fixed; }
+.pg-order-lines .is-number { text-align: right; font-variant-numeric: tabular-nums; }
+.pg-order-lines td:nth-child(2) { width: 36px; }
+.pg-order-lines tr > :last-child { width: 76px; }
+
+/* The order summary is a sheet of Gallery Paper (docs/PRODUCT_DESIGN_SYSTEM.md section 4.2). */
+.pg-order-dialog { --cg-surface: #FFFFFF; --cg-hairline: #E0E0E0; --cg-text: #141414; --cg-text-2: #525252; width: 720px; max-width: calc(100vw - 32px); max-height: calc(100vh - 64px); margin: auto; padding: 0; border: 1px solid var(--pg-hairline-strong); border-radius: 4px; background: var(--pg-pane); color: var(--pg-text); }
+.pg-order-dialog::backdrop { background: var(--pg-scrim); }
+.pg-order-sheet { padding: 24px; background: var(--cg-surface); color: var(--cg-text); font-size: var(--pg-fs-md); line-height: 18px; }
+.pg-order-sheet h2 { font-size: 16px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.pg-order-sheet p { margin-top: 4px; color: var(--cg-text-2); overflow-wrap: anywhere; }
+.pg-order-sheet .is-note { white-space: pre-wrap; }
+.pg-order-sheet table { width: 100%; margin: 16px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pg-order-sheet th, .pg-order-sheet td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--cg-hairline); text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+.pg-order-sheet thead th { color: var(--cg-text-2); }
+.pg-order-sheet tfoot :is(th, td) { font-weight: 600; }
+.pg-order-sheet .is-number { text-align: right; padding-right: 0; padding-left: 8px; }
+
+@media print {
+  body:has(> .pg-order-dialog[open]) { background: none; }
+  body:has(> .pg-order-dialog[open]) > :not(.pg-order-dialog) { display: none !important; }
+  .pg-order-dialog::backdrop { display: none; }
+  .pg-order-dialog[open] { position: absolute; inset: 0 0 auto 0; width: auto; max-width: none; margin: 0; max-height: none; overflow: visible; border: 0; background: none; }
+  .pg-order-dialog .pg-no-print { display: none; }
+  .pg-order-sheet { padding: 0; }
+}

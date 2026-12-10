@@ -55,6 +55,8 @@ export interface LibraryState {
   addSelectionToAlbum: (albumId: string) => void;
   removeSelectionFromAlbum: (albumId: string) => void;
   deleteCollection: (id: string) => void;
+  /** Any other catalog change (an album made outside the current selection, for one). */
+  updateCatalog: (fn: (c: CatalogState) => CatalogState) => void;
   saveStyle: (style: PersonalStyle) => void;
   deleteStyle: (id: string) => void;
   /** Call after photos are permanently deleted. */
@@ -148,6 +150,7 @@ export function useLibraryState({ items, setItems, selectedIds }: Args): Library
     saveStyle: (style) => setCatalog((c) => addStyle(c, style)),
     deleteStyle: (id) => setCatalog((c) => removeStyle(c, id)),
     deleteCollection: (id) => setCatalog((c) => removeCollection(c, id)),
+    updateCatalog: setCatalog,
     forgetItems: (ids) => setCatalog((c) => forgetCollectionItems(c, ids)),
     addKeywordsToSelection: (words) => updateSelected((p) => addKeywords(p, words)),
     removeKeywordFromSelection: (word) => updateSelected((p) => removeKeyword(p, word)),
