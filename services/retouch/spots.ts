@@ -76,7 +76,7 @@ export const SPOT_LIMITS = Object.freeze({
 });
 
 /** Sum over a (2r+1) square around each pixel, edges clamped: two separable running sums. */
-function boxSum(src: Float32Array, w: number, h: number, r: number): Float32Array {
+export function boxSum(src: Float32Array, w: number, h: number, r: number): Float32Array {
   const tmp = new Float32Array(w * h);
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y += 1) {
@@ -98,7 +98,7 @@ function boxSum(src: Float32Array, w: number, h: number, r: number): Float32Arra
   return out;
 }
 
-interface Blob {
+export interface Blob {
   texture: number;
   area: number;
   sx: number;
@@ -112,7 +112,7 @@ interface Blob {
 }
 
 /** Connected groups (8-neighbour) of candidate pixels. */
-function blobs(candidate: Uint8Array, dark: Float32Array, score: Float32Array, texture: Float32Array, w: number, h: number): Blob[] {
+export function blobs(candidate: Uint8Array, dark: Float32Array, score: Float32Array, texture: Float32Array, w: number, h: number): Blob[] {
   const seen = new Uint8Array(w * h);
   const out: Blob[] = [];
   const stack: number[] = [];

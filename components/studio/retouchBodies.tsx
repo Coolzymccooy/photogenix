@@ -155,7 +155,7 @@ interface FaceSlidersProps {
   onUpdateFaces: UpdateFaces;
 }
 
-function useHealStatus(): HealStatus {
+export function useHealStatus(): HealStatus {
   const [status, setStatus] = useState<HealStatus>({ kind: 'idle' });
   useEffect(() => onHealStatus(setStatus), []);
   return status;

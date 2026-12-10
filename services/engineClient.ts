@@ -388,9 +388,9 @@ export async function exportImageUnified(
   quality = 92,
   fileExtension?: string
 ): Promise<Uint8Array> {
-  // Blemish spots: LaMa fills them in the page on a full-size neutral render (the engine's own decode on desktop, so
+  // Blemish and dust spots: LaMa fills them in the page on a full-size neutral render (the engine's own decode on desktop, so
   // raw files work), and only the healed patches go to the engine, which blends them into its 16-bit decode.
-  const healSpots = recipe.faces?.some((f) => f.blemishes > 0 && f.blemish_spots.length > 0);
+  const healSpots = recipe.dust_spots?.length > 0 || recipe.faces?.some((f) => f.blemishes > 0 && f.blemish_spots.length > 0);
   const desktop = typeof window !== 'undefined' && isTauriRuntime();
   if (healSpots && typeof window !== 'undefined') {
     const { healPatchesFor } = await import('./retouch/heal');

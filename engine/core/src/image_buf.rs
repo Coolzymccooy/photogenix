@@ -485,6 +485,9 @@ fn render_linear_f32(src: &LinearImage16, recipe: &EditRecipe) -> (u32, u32, Vec
     let base = (src.is_raw && rcp.base_curve == crate::recipe::BaseCurve::Auto)
         .then(|| crate::color::apply_raw_base_curve(src));
     let src = base.as_ref().unwrap_or(src);
+    // Lens fringes and moiré go first, while their sizes still relate to the whole frame.
+    let refined = crate::refine::apply(src, &rcp);
+    let src = refined.as_ref().unwrap_or(src);
     // Faces are retouched on the source, before crop and rotation, because their regions are in source coordinates.
     let retouched = crate::retouch::apply_faces(src, &rcp.faces);
     let geom = apply_geometry(retouched.as_ref().unwrap_or(src), &rcp);

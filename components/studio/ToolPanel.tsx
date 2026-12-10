@@ -24,6 +24,7 @@ import { BaseCurveBody, CopyApplyBody, CropBody, HistogramBody, PresetsBody, Rot
 import { CollectionsBody, FiltersBody, KeywordsBody, MetadataBody, ProjectsBody } from './libraryTools';
 import { AutoBody, BlackWhiteBody, ColourEditorBody, CurveBody } from './colourBodies';
 import { FACE_SLIDERS, FaceSlidersBody, FacesBody, type FaceTarget } from './retouchBodies';
+import { DustBody, FocusLoupeBody, type DustState, type UpdateRecipeOf } from './refineBodies';
 import { withFaceSetting } from '../../services/retouch/faceRegions';
 import type { AutoPart } from '../../services/colour/autoAdjust';
 import { neutralColourTools } from '../../services/variantManager';
@@ -82,6 +83,8 @@ export interface ToolPanelProps {
   photoUrl: string | null;
   /** Applies an async result to a photo's latest faces (see App `updateFacesOf`). */
   onUpdateFaces: (itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) => void;
+  /** Refine tools: Dust and spots, Focus loupe. */
+  refine: { dust: DustState; onUpdateRecipe: UpdateRecipeOf; loadFull?: () => Promise<Blob> };
 }
 
 /** Tools whose settings are not slider params: what their reset button puts back. */
@@ -95,6 +98,7 @@ const CUSTOM_RESETS: Partial<Record<string, () => Partial<EditRecipe>>> = {
     return { hsl_hue, hsl_saturation, hsl_lightness };
   },
   'adjust.black-white': () => ({ bw_enabled: false }),
+  'refine.dust': () => ({ dust_spots: [] }),
 };
 
 export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
@@ -193,6 +197,19 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
             onUpdateFaces={props.onUpdateFaces}
           />
         );
+      case 'dust':
+        return (
+          <DustBody
+            recipe={recipe}
+            itemId={props.currentItem?.id ?? null}
+            photoUrl={props.photoUrl}
+            dust={props.refine.dust}
+            onChange={onChangeRecipe}
+            onUpdateRecipe={props.refine.onUpdateRecipe}
+          />
+        );
+      case 'focus-loupe':
+        return <FocusLoupeBody recipe={recipe} photoUrl={props.photoUrl} loadFull={props.refine.loadFull} />;
       case 'histogram':
         return <HistogramBody histogram={props.histogram} captureInfo={props.captureInfo} />;
       case 'base-curve':

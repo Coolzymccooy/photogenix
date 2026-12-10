@@ -50,4 +50,21 @@ crop_x: number, crop_y: number, crop_w: number, crop_h: number, levels_in_black:
 /**
  * Midtone gamma (0.1 to 9.99; 1.0 = neutral, above 1 brightens).
  */
-levels_gamma: number, levels_out_black: number, levels_out_white: number, curve_rgb: Array<[number, number]>, curve_red: Array<[number, number]>, curve_green: Array<[number, number]>, curve_blue: Array<[number, number]>, hsl_hue: [number, number, number, number, number, number, number, number], hsl_saturation: [number, number, number, number, number, number, number, number], hsl_lightness: [number, number, number, number, number, number, number, number], cb_shadow_hue: number, cb_shadow_amount: number, cb_mid_hue: number, cb_mid_amount: number, cb_highlight_hue: number, cb_highlight_amount: number, bw_enabled: boolean, bw_red: number, bw_yellow: number, bw_green: number, bw_cyan: number, bw_blue: number, bw_magenta: number, faces: Array<FaceRetouch>, };
+levels_gamma: number, levels_out_black: number, levels_out_white: number, curve_rgb: Array<[number, number]>, curve_red: Array<[number, number]>, curve_green: Array<[number, number]>, curve_blue: Array<[number, number]>, hsl_hue: [number, number, number, number, number, number, number, number], hsl_saturation: [number, number, number, number, number, number, number, number], hsl_lightness: [number, number, number, number, number, number, number, number], cb_shadow_hue: number, cb_shadow_amount: number, cb_mid_hue: number, cb_mid_amount: number, cb_highlight_hue: number, cb_highlight_amount: number, bw_enabled: boolean, bw_red: number, bw_yellow: number, bw_green: number, bw_cyan: number, bw_blue: number, bw_magenta: number, faces: Array<FaceRetouch>, 
+/**
+ * Spots to heal anywhere in the photo: `[centre x, centre y, radius as a share of image width]`, normalised to
+ * the uncropped source. Healed by the inpainting step before the engine runs, like blemish spots.
+ */
+dust_spots: Array<[number, number, number]>, 
+/**
+ * Purple fringe removal (0-100) and the hues it covers, in degrees; from above to wraps past red.
+ */
+fringe_purple: number, fringe_purple_from: number, fringe_purple_to: number, 
+/**
+ * Green fringe removal (0-100) and the hues it covers.
+ */
+fringe_green: number, fringe_green_from: number, fringe_green_to: number, 
+/**
+ * Colour moiré removal (0-100) and how wide a colour band it reaches (0-100).
+ */
+moire: number, moire_size: number, };
