@@ -27,6 +27,11 @@ import { FACE_SLIDERS, FaceSlidersBody, FacesBody, type FaceTarget } from './ret
 import { withFaceSetting } from '../../services/retouch/faceRegions';
 import type { AutoPart } from '../../services/colour/autoAdjust';
 import { neutralColourTools } from '../../services/variantManager';
+import { LayersBody, StyleBrushesBody } from './layerBodies';
+import type { CursorToolId } from './cursorTools';
+import type { LayersState } from '../../hooks/useLayers';
+import type { AdjustmentLayer } from '../../services/generated/AdjustmentLayer';
+import type { StyleBrush } from '../../services/layers/styleBrushes';
 import { ExportMetadataBody, GridBody, HotFolderBody, ImportBody, NavigatorBody, SmartSearchBody, type R3Props } from './r3Bodies';
 
 const TAB_ICONS: Record<TabId, React.ComponentType<{ size?: number }>> = {
@@ -82,7 +87,16 @@ export interface ToolPanelProps {
   photoUrl: string | null;
   /** Applies an async result to a photo's latest faces (see App `updateFacesOf`). */
   onUpdateFaces: (itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) => void;
+  /** Local adjustments. While a layer is selected, `recipe` on the Adjust tab shows that layer's values. */
+  layers: LayersState;
+  layerList: readonly AdjustmentLayer[];
+  cursorTool: CursorToolId;
+  onNeutral: () => void;
+  onArmBrush: (b: StyleBrush) => void;
 }
+
+/** Cursor tools whose settings live in Layers and masks. */
+const LAYER_CURSORS: ReadonlySet<CursorToolId> = new Set(['brush', 'eraser', 'linear', 'radial', 'colour']);
 
 /** Tools whose settings are not slider params: what their reset button puts back. */
 const CUSTOM_RESETS: Partial<Record<string, () => Partial<EditRecipe>>> = {
@@ -118,6 +132,11 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
       return next;
     });
   }, []);
+
+  const { cursorTool } = props;
+  useEffect(() => {
+    if (LAYER_CURSORS.has(cursorTool)) setOpen((prev) => (prev.has('adjust.layers') ? prev : new Set([...prev, 'adjust.layers'])));
+  }, [cursorTool]);
 
   const resetTool = (t: ToolDef) => {
     const next = (t.params ?? []).reduce((r, id) => {
@@ -193,6 +212,10 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
             onUpdateFaces={props.onUpdateFaces}
           />
         );
+      case 'layers':
+        return <LayersBody layers={props.layers} list={props.layerList} cursorTool={cursorTool} hasPhoto={Boolean(props.currentItem)} onNeutral={props.onNeutral} />;
+      case 'style-brushes':
+        return <StyleBrushesBody layers={props.layers} hasPhoto={Boolean(props.currentItem)} onArm={props.onArmBrush} />;
       case 'histogram':
         return <HistogramBody histogram={props.histogram} captureInfo={props.captureInfo} />;
       case 'base-curve':
@@ -267,6 +290,7 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
       </div>
       <div className="pg-panel-title">
         <span>{activeTab.label}</span>
+        {tab === 'adjust' && props.layers.layer && <span className="pg-tool-state truncate">{props.layers.layer.name}</span>}
         {plannedCount > 0 && (
           <span className="pg-tool-state" title={`${plannedCount} tools planned for later releases`}>
             {tools.length - plannedCount} of {tools.length} ready

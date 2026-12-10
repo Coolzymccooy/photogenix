@@ -43,6 +43,8 @@ export type ToolKind =
   | 'auto'
   | 'faces'
   | 'face-sliders'
+  | 'layers'
+  | 'style-brushes'
   | 'planned';
 
 export interface ToolDef {
@@ -131,8 +133,8 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
 
   // Adjust
   { id: 'adjust.histogram', tab: 'adjust', label: 'Histogram', kind: 'histogram', openByDefault: true },
-  planned('adjust', 'layers', 'Layers and masks', 4),
-  planned('adjust', 'style-brushes', 'Style brushes', 4),
+  { id: 'adjust.layers', tab: 'adjust', label: 'Layers and masks', kind: 'layers' },
+  { id: 'adjust.style-brushes', tab: 'adjust', label: 'Style brushes', kind: 'style-brushes' },
   sliders('adjust', 'white-balance', 'White balance', ['adjust.white_balance.kelvin', 'adjust.white_balance.tint'], true),
   sliders('adjust', 'exposure', 'Exposure', [
     'adjust.exposure.exposure',

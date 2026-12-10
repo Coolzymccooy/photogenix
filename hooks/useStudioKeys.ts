@@ -25,6 +25,8 @@ export interface StudioKeyActions {
   toggleTools: () => void;
   toggleBrowser: () => void;
   toggleFocusView: () => void;
+  toggleMask: () => void;
+  brushSize: (dir: 1 | -1) => void;
   escape: () => boolean;
 }
 
@@ -106,6 +108,14 @@ export function useStudioKeys(actions: StudioKeyActions): void {
         case 'f':
         case 'F':
           a.toggleFocusView();
+          return;
+        case 'm':
+        case 'M':
+          a.toggleMask();
+          return;
+        case '[':
+        case ']':
+          a.brushSize(key === ']' ? 1 : -1);
           return;
         case 'p':
         case 'P':

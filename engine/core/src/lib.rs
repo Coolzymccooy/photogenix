@@ -2,6 +2,7 @@ pub mod color;
 pub mod colour_tools;
 pub mod heal_patch;
 pub mod image_buf;
+pub mod layers;
 pub mod local_ai;
 pub mod recipe;
 pub mod retouch;
@@ -9,8 +10,12 @@ pub mod retouch;
 pub use color::{apply_recipe_linear_rgb, linear_to_srgb, srgb_to_linear, white_balance_gains};
 pub use image_buf::{
     compute_histogram, decode_image_bytes, decode_image_bytes_for_preview, downscale_linear16,
-    export_jpeg, export_tiff16, histogram_from_rgba, render_linear16, render_rgba8,
+    export_jpeg, export_tiff16, histogram_from_rgba, layer_mask_alpha, render_linear16, render_rgba8,
     render_rgba8_and_histogram, render_rgba8_with_dims, EngineError, LinearImage16,
+};
+pub use layers::{
+    AdjustmentLayer, BrushStroke, LayerAdjustments, LayerMask, LinearGradient, RadialGradient, RangeMask, MAX_LAYERS,
+    MAX_STROKES, MAX_STROKE_POINTS,
 };
 pub use local_ai::{LocalAiBackend, LocalAiCapability, LocalAiStatus, NoopLocalAiBackend};
 pub use colour_tools::ColourTools;

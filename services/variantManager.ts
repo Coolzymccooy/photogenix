@@ -50,6 +50,7 @@ export function createDefaultRecipe(): EditRecipe {
     crop_h: 1,
     ...neutralColourTools(),
     faces: [],
+    layers: [],
   };
 }
 

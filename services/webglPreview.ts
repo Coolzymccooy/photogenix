@@ -6,6 +6,7 @@
 
 import type { EditRecipe } from './generated/EditRecipe';
 import type { FaceRetouch } from './generated/FaceRetouch';
+import { sanitizeLayers } from './layers/layers';
 
 export const MAX_PREVIEW_CHANNEL_DELTA = 1; // <= 1 LSB out of 255
 
@@ -142,6 +143,7 @@ export function sanitizeRecipe(recipe: Partial<EditRecipe>): EditRecipe {
     crop_h: ch,
     ...sanitizeColourTools(recipe),
     faces: sanitizeFaces(recipe.faces),
+    layers: sanitizeLayers(recipe.layers),
   };
 }
 

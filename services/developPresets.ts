@@ -129,6 +129,8 @@ export function applyPresetToRecipe(base: EditRecipe, preset: DevelopPreset): Ed
     crop_h: base.crop_h,
     // Face regions and retouch belong to this photo, not to a look.
     faces: base.faces,
+    // So do the masks of its layers.
+    layers: base.layers,
     ...preset.patch,
   });
 }
