@@ -68,3 +68,21 @@ test('Blemishes finds painted spots, heals them in the preview, and undo brings 
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('[data-param-id="retouch.face_skin.blemishes"] input[type="range"]')).toHaveValue('0');
 });
+
+test('Blemish healing reports the missing model on web', async ({ page }) => {
+  await page.route('**/models/lama/lama_fp32.onnx', (route) => route.fulfill({ status: 404 }));
+  await openApp(page);
+  await dropFixture(page);
+  await gotoTab(page, 'Retouch');
+  for (const id of ['retouch.faces', 'retouch.face-skin']) await ensureOpen(page, id);
+  await expect(page.locator('[data-tool-id="retouch.faces"]').getByRole('button', { name: 'Face 1' })).toBeVisible({ timeout: 30_000 });
+
+  const modelCheck = page.waitForResponse((response) =>
+    response.url().endsWith('/models/lama/lama_fp32.onnx') && response.request().method() === 'HEAD',
+  );
+  const field = page.locator('[data-param-id="retouch.face_skin.blemishes"] input[type="text"]');
+  await field.fill('90');
+  await field.press('Enter');
+  expect((await modelCheck).status()).toBe(404);
+  await expect(page.locator('[data-tool-id="retouch.face-skin"] [role="status"]')).toHaveText('Blemish model not installed');
+});
