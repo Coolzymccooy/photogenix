@@ -309,6 +309,10 @@ pub struct EditRecipe {
     // --- Per-face retouch (v4) ---
     #[serde(default)]
     pub faces: Vec<FaceRetouch>,
+
+    // --- Local adjustments: layers in the order they apply (see `layers`) ---
+    #[serde(default)]
+    pub layers: Vec<crate::layers::AdjustmentLayer>,
 }
 
 impl Default for EditRecipe {
@@ -368,6 +372,7 @@ impl Default for EditRecipe {
             bw_blue: 0.0,
             bw_magenta: 0.0,
             faces: Vec::new(),
+            layers: Vec::new(),
         }
     }
 }
@@ -489,6 +494,7 @@ impl EditRecipe {
             bw_blue: clamp_finite(self.bw_blue, -100.0, 100.0, 0.0),
             bw_magenta: clamp_finite(self.bw_magenta, -100.0, 100.0, 0.0),
             faces: self.faces.iter().take(MAX_FACES).map(FaceRetouch::sanitized).collect(),
+            layers: crate::layers::sanitize_layers(&self.layers),
         }
     }
 

@@ -20,7 +20,7 @@ export function createRecipeHistory(initial: EditRecipe = createDefaultRecipe())
   });
 }
 
-/** Field-by-field equality, including the curve points and colour editor bands. */
+/** Field-by-field equality, including the curve points, colour editor bands, faces and layers. */
 export function recipesEqual(a: EditRecipe, b: EditRecipe): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof EditRecipe)[]);
   return [...keys].every((k) => valuesEqual(a[k], b[k]));
@@ -28,6 +28,10 @@ export function recipesEqual(a: EditRecipe, b: EditRecipe): boolean {
 
 function valuesEqual(x: unknown, y: unknown): boolean {
   if (Array.isArray(x) && Array.isArray(y)) return x.length === y.length && x.every((v, i) => valuesEqual(v, y[i]));
+  if (x && y && typeof x === 'object' && typeof y === 'object') {
+    const [a, b] = [x as Record<string, unknown>, y as Record<string, unknown>];
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => valuesEqual(a[k], b[k]));
+  }
   return x === y;
 }
 
