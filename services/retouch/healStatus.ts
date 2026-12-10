@@ -1,4 +1,4 @@
-/** What healing is doing right now, for the Face skin tool to show (a few words, or an error to act on). */
+/** What healing is doing right now, for the tools that heal to show (a few words, or an error to act on). */
 export type HealStatus =
   | { readonly kind: 'idle' }
   | { readonly kind: 'busy'; readonly text: string }

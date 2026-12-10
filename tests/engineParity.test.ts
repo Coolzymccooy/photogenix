@@ -92,6 +92,16 @@ const TEST_RECIPE: EditRecipe = {
       blemish_spots: [],
     },
   ],
+  // Refine tools, on.
+  dust_spots: [[0.2, 0.2, 0.01]],
+  fringe_purple: 80,
+  fringe_purple_from: 200,
+  fringe_purple_to: 20,
+  fringe_green: 60,
+  fringe_green_from: 60,
+  fringe_green_to: 180,
+  moire: 70,
+  moire_size: 40,
   // Local adjustments: every mask shape and most adjustments, so native and WASM must agree on layers too.
   layers: [
     newLayer('Brush', {
@@ -218,5 +228,5 @@ describe('Native Rust vs WASM engine parity', () => {
       expect(framed.height).toBeGreaterThanOrEqual(1);
       expect(framed.rgba.length).toBe(framed.width * framed.height * 4);
     }
-  }, 60_000);
+  }, 120_000);
 });

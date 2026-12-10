@@ -50,6 +50,7 @@ export function createDefaultRecipe(): EditRecipe {
     crop_h: 1,
     ...neutralColourTools(),
     faces: [],
+    ...neutralRefineTools(),
     layers: [],
   };
 }
@@ -86,6 +87,19 @@ export const neutralColourTools = () => ({
   bw_cyan: 0,
   bw_blue: 0,
   bw_magenta: 0,
+});
+
+/** The Refine tools' part of a recipe: dust spots, fringing and moiré, off. */
+export const neutralRefineTools = () => ({
+  dust_spots: [] as [number, number, number][],
+  fringe_purple: 0,
+  fringe_purple_from: 245,
+  fringe_purple_to: 330,
+  fringe_green: 0,
+  fringe_green_from: 90,
+  fringe_green_to: 170,
+  moire: 0,
+  moire_size: 50,
 });
 
 export function createBaseVariant(originalUrl: string, createdAt = Date.now()): ImageVariant {

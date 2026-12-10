@@ -199,6 +199,14 @@
 .pg-face-all { font-size: var(--pg-fs-xs); color: var(--pg-text-2); }
 .pg-face-all.is-active { color: var(--pg-text); }
 
+/* Refine: dust spots on a small copy of the photo, and the focus loupe */
+.pg-dust-map { position: relative; }
+.pg-dust-map img { display: block; width: 100%; }
+.pg-dust-mark { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 999px; }
+.pg-dust-mark::after { content: ''; position: absolute; inset: 7px; border: 1px solid var(--pg-accent-line); border-radius: 999px; outline: 1px solid var(--pg-ground); }
+.pg-dust-mark:hover::after { background: var(--pg-accent-line); }
+.pg-dust-mark:focus-visible { outline: 2px solid var(--pg-accent-line); outline-offset: -4px; }
+.pg-focus-loupe { display: block; width: 100%; height: 160px; background: var(--pg-sunken); border-radius: 2px; }
 /* Local adjustments: layers and mask tools */
 .pg-swatch { width: 16px; height: 16px; flex-shrink: 0; border-radius: 2px; border: 1px solid var(--pg-hairline-strong); }
 .pg-mask-surface { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }

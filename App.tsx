@@ -48,6 +48,10 @@ import { useStudioKeys } from './hooks/useStudioKeys';
 import { useControlSurfaces } from './hooks/useControlSurfaces';
 import { getParam, nudgeParam, setParamNormalized, formatParam, withParam } from './services/controls/paramRegistry';
 import { neutralWhiteBalance } from './services/controls/whiteBalancePicker';
+import { viewToSource } from './services/refine/viewPoint';
+import { setPointer } from './services/refine/pointer';
+import { toggleDust } from './services/retouch/dust';
+import { DUST_SIZE, dustRadius } from './components/studio/refineBodies';
 import { displayToSource } from './services/controls/geometry';
 import type { SurfaceEvent } from './services/controls/surfaceMapping';
 import {
@@ -211,6 +215,8 @@ const App: React.FC = () => {
     localStorage.setItem('pg.studio.layout.v1', JSON.stringify(layout));
   }, [layout]);
   const [showExposureWarning, setShowExposureWarning] = useState(false);
+  const [dustEditing, setDustEditing] = useState(false);
+  const [dustSize, setDustSize] = useState(DUST_SIZE.def);
   const [showGrid, setShowGrid] = useState(false);
   const [gridType, setGridType] = useState<GridType>('thirds');
   const [viewRect, setViewRect] = useState<ViewRect | null>(null);
@@ -367,21 +373,30 @@ const App: React.FC = () => {
   itemsRef.current = items;
 
   /**
-   * Applies a change to one photo's faces on its latest recipe, as its own undo step. Async tools call this when
-   * they finish, so edits made meanwhile (on any tab, or on another photo) are kept.
+   * Applies a change to one photo's latest recipe, as its own undo step. Async tools call this when they finish, so
+   * edits made meanwhile (on any tab, or on another photo) are kept.
    */
-  const updateFacesOf = useCallback((itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) => {
+  const updateRecipeOf = useCallback((itemId: string, update: (latest: EditRecipe) => EditRecipe | null) => {
     const item = itemsRef.current.find((i) => i.id === itemId);
     if (!item) return;
     const base = historiesRef.current[itemId] || createRecipeHistory(item.recipe || createDefaultRecipe());
-    const faces = update(base.present.faces);
-    if (!faces) return;
-    const updated = pushRecipe(base, sanitizeRecipe({ ...base.present, faces }));
+    const next = update(base.present);
+    if (!next) return;
+    const updated = pushRecipe(base, sanitizeRecipe(next));
     historiesRef.current = { ...historiesRef.current, [itemId]: updated };
     setRecipeHistories((prev) => ({ ...prev, [itemId]: updated }));
     setItems((prev) => prev.map((p) => (p.id === itemId ? { ...p, recipe: updated.present } : p)));
     void persistRecipe(itemId, updated.present).catch(() => {});
   }, []);
+
+  const updateFacesOf = useCallback(
+    (itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) =>
+      updateRecipeOf(itemId, (latest) => {
+        const faces = update(latest.faces);
+        return faces && { ...latest, faces };
+      }),
+    [updateRecipeOf],
+  );
 
   const handleRecipeUndo = useCallback(() => {
     if (!currentItem || currentHistory.past.length === 0) return;
@@ -498,6 +513,16 @@ const App: React.FC = () => {
     return source;
   }, [getRawFileForItem, nativeRawPreview]);
 
+  /** A raw file's preview is too small to judge focus on: the loupe decodes it at full size. */
+  const loupeBaseCurve = currentRecipe.base_curve;
+  const loadFullRaw = useCallback(async () => {
+    if (!nativeRawPreview) throw new Error('no raw file');
+    const file = await getRawFileForItem(nativeRawPreview);
+    const { jpegBytes } = await decodePreviewJpegDesktop(new Uint8Array(await file.arrayBuffer()), 0, nativeRawPreview.fileExtension, loupeBaseCurve);
+    return new Blob([jpegBytes as BlobPart], { type: 'image/jpeg' });
+    // Keyed on the photo itself: ratings and edits replace the item object but not the file.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nativeRawPreview?.id, getRawFileForItem, loupeBaseCurve]);
   const previewBytes = useMemo(
     () => (activeBaseUrlForDevelop ? async () => (await getDevelopPreviewSource(activeBaseUrlForDevelop, currentRecipe.base_curve)).bytes : null),
     [activeBaseUrlForDevelop, getDevelopPreviewSource, currentRecipe.base_curve],
@@ -1202,6 +1227,7 @@ const App: React.FC = () => {
 
   const selectCursorTool = useCallback((id: CursorToolId) => {
     setCursorTool(id);
+    setDustEditing(false);
     const def = CURSOR_TOOLS.find((t) => t.id === id);
     if (def?.tab) setTab(def.tab);
     if (id === 'heal') setActiveTool('spot-heal-pro');
@@ -1411,6 +1437,16 @@ const App: React.FC = () => {
     [currentItem, currentRecipe, updateCurrentRecipe, activeBaseUrlForDevelop, cursorTool, previewBytes, sourceAspect, layers.setSample],
   );
 
+  /** Dust and spots: a click on the photo adds a spot, or removes the one under it. */
+  const handleDustClick = useCallback(
+    (fx: number, fy: number) => {
+      const aspect = sourceAspect ?? 1.5;
+      const at = viewToSource(currentRecipe, { x: fx, y: fy }, aspect);
+      updateCurrentRecipe({ ...currentRecipe, dust_spots: toggleDust(currentRecipe.dust_spots, at, dustRadius(dustSize), aspect) }, true);
+    },
+    [currentRecipe, updateCurrentRecipe, sourceAspect, dustSize],
+  );
+  const dustMode = dustEditing && tab === 'refine';
   const handleSampleNeutral = () => {
     const wb = layers.sample && neutralWhiteBalance(layers.sample);
     if (!wb) {
@@ -1605,6 +1641,19 @@ const App: React.FC = () => {
             onAutoAdjust={handleAutoAdjust}
             photoUrl={activeBaseUrlForDevelop}
             onUpdateFaces={updateFacesOf}
+            refine={{
+              dust: {
+                editing: dustMode,
+                onEditing: (v) => {
+                  if (v && cursorTool === 'heal') setCursorTool('pan');
+                  setDustEditing(v);
+                },
+                size: dustSize,
+                onSize: setDustSize,
+              },
+              onUpdateRecipe: updateRecipeOf,
+              loadFull: nativeRawPreview ? loadFullRaw : undefined,
+            }}
           />
         )}
         <main className="pg-main flex flex-col flex-1 relative" aria-label="Photo">
@@ -1660,8 +1709,9 @@ const App: React.FC = () => {
               healRadius={spotRadius}
               onHeal={handleCoordinateSelect}
               ref={viewerRef}
-              pickMode={cursorTool === 'wb' || cursorTool === 'colour'}
-              onPick={handleViewerPick}
+              pickMode={dustMode || cursorTool === 'wb' || cursorTool === 'colour'}
+              onPick={dustMode ? handleDustClick : handleViewerPick}
+              onPointer={setPointer}
               gesture={viewerGesture}
               onCrop={handleViewerCrop}
               onStraighten={handleViewerStraighten}

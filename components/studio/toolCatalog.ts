@@ -43,6 +43,8 @@ export type ToolKind =
   | 'auto'
   | 'faces'
   | 'face-sliders'
+  | 'focus-loupe'
+  | 'dust'
   | 'layers'
   | 'style-brushes'
   | 'planned';
@@ -197,13 +199,20 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
 
   // Refine
   { id: 'refine.navigator', tab: 'refine', label: 'Navigator', kind: 'navigator', openByDefault: true },
-  planned('refine', 'focus-loupe', 'Focus loupe', 5),
+  { id: 'refine.focus-loupe', tab: 'refine', label: 'Focus loupe', kind: 'focus-loupe' },
   sliders('refine', 'sharpening', 'Sharpening', ['refine.sharpening.amount'], true),
   sliders('refine', 'noise', 'Noise reduction', ['refine.noise.luminance'], true),
   sliders('refine', 'grain', 'Film grain', ['refine.grain.impact'], true),
-  planned('refine', 'dust', 'Dust and spots', 4),
-  planned('refine', 'fringing', 'Purple fringing', 5),
-  planned('refine', 'moire', 'Moiré', 5),
+  { id: 'refine.dust', tab: 'refine', label: 'Dust and spots', kind: 'dust' },
+  sliders('refine', 'fringing', 'Purple fringing', [
+    'refine.fringing.purple',
+    'refine.fringing.purple_from',
+    'refine.fringing.purple_to',
+    'refine.fringing.green',
+    'refine.fringing.green_from',
+    'refine.fringing.green_to',
+  ]),
+  sliders('refine', 'moire', 'Moiré', ['refine.moire.amount', 'refine.moire.size']),
 
   // Generate
   { id: 'generate.tools', tab: 'generate', label: 'Generative edits', kind: 'generate', openByDefault: true },

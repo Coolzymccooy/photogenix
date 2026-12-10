@@ -5,6 +5,7 @@ pub mod image_buf;
 pub mod layers;
 pub mod local_ai;
 pub mod recipe;
+pub mod refine;
 pub mod retouch;
 
 pub use color::{apply_recipe_linear_rgb, linear_to_srgb, srgb_to_linear, white_balance_gains};
@@ -22,6 +23,7 @@ pub use colour_tools::ColourTools;
 pub use heal_patch::{apply_heal_patches, encode_heal_patches, parse_heal_patches, split_healed_body, HealPatch};
 pub use recipe::{
     EditRecipe, ExportFormat, FaceRetouch, HistogramData, ImageInfo, HSL_BANDS, MAX_CURVE_POINTS, MAX_BLEMISH_SPOTS, MAX_FACES,
+    MAX_DUST_SPOTS,
     MAX_REGION_POINTS, RECIPE_SCHEMA_VERSION,
 };
 
