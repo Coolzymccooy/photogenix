@@ -100,3 +100,32 @@ ios/
 *.apk
 *.aab
 
+# ===========================
+# RUST / TAURI / WASM BUILD
+# ===========================
+target/
+src-tauri/target/
+src-tauri/gen/
+engine/target/
+engine/pkg/
+public/wasm/
+
+
+
+# Playwright exploratory output (screenshots, traces, logs)
+design/screens/shell-v2/e2e/*.png
+design/screens/shell-v2/e2e/*.jsonl
+design/screens/shell-v2/e2e/test-results/
+test-results/
+playwright-report/
+
+# MediaPipe WASM copied from node_modules by scripts/stage-mediapipe.cjs
+public/models/mediapipe/wasm/
+
+# LaMa inpainting model (208 MB): fetched and checked by scripts/fetch-lama.cjs, never committed
+public/models/lama/
+# ONNX Runtime Web files copied from node_modules by scripts/stage-ort.cjs
+public/ort/
+
+# Local-only tests on the operator's own photos (never committed): see e2e/local/README.md
+e2e/local/

@@ -1,8 +1,9 @@
-
 import React, { useState } from 'react';
 import { ProjectItem } from '../types';
 import { Button } from './ui/Button';
-import { X, Download, Check, ArrowLeft, Grid3X3, Tag, Wand2, Share2, Loader2, Play, Zap, ShieldCheck, Package } from 'lucide-react';
+import { exportImageUnified } from '../services/engineClient';
+import { createDefaultRecipe } from '../services/variantManager';
+import { Download, Check, ArrowLeft, Grid3X3, Share2, Loader2, Package } from 'lucide-react';
 import JSZip from 'jszip';
 
 interface ReviewModalProps {
@@ -16,72 +17,113 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({
   isOpen,
   onClose,
   items,
-  onDownloadAll
 }) => {
   const [sharingId, setSharingId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [copySuccessId, setCopySuccessId] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
+  const renderItemJpegBlob = async (item: ProjectItem): Promise<Blob | null> => {
+    const url = item.processedUrl || item.originalUrl;
+    if (!url) return null;
+    const resp = await fetch(url);
+    if (!resp.ok) return null;
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    const recipe = item.recipe || createDefaultRecipe();
+    try {
+      const jpgBytes = await exportImageUnified(bytes, recipe, 'jpeg', 92, item.fileExtension);
+      return new Blob([jpgBytes], { type: 'image/jpeg' });
+    } catch {
+      return new Blob([bytes], { type: 'image/jpeg' });
+    }
+  };
+
+  const handleSingleDownload = async (item: ProjectItem, index: number) => {
+    if (downloadingId) return;
+    setDownloadingId(item.id);
+    setStatusMessage(null);
+    try {
+      const blob = await renderItemJpegBlob(item);
+      if (!blob) throw new Error('Photo source is not ready yet.');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `photogenix_${String(index + 1).padStart(3, '0')}_${item.id.slice(0, 6)}.jpg`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : 'Download failed.');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   const handleShare = async (item: ProjectItem) => {
-    if (!item.processedUrl && !item.originalUrl) return;
     const urlToShare = item.processedUrl || item.originalUrl;
+    if (!urlToShare) return;
     setSharingId(item.id);
     try {
-        const res = await fetch(urlToShare);
-        const blob = await res.blob();
-        const ext = item.mediaType === 'video' ? 'mp4' : 'png';
-        const file = new File([blob], `photogenix-${item.id.slice(-4)}.${ext}`, { type: blob.type });
-        if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({ title: 'PhotoGenix Creation', files: [file] });
-        } else {
-            await navigator.clipboard.writeText(urlToShare);
-            setCopySuccessId(item.id);
-            setTimeout(() => setCopySuccessId(null), 2000);
-        }
-    } catch (err) { console.error("Share failed:", err); } finally { setSharingId(null); }
+      const blob = await renderItemJpegBlob(item);
+      if (!blob) return;
+      const file = new File([blob], `photogenix-${item.id.slice(-4)}.jpg`, { type: 'image/jpeg' });
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: 'PhotoGenix photo', files: [file] });
+      } else {
+        await navigator.clipboard.writeText(urlToShare);
+        setCopySuccessId(item.id);
+        setTimeout(() => setCopySuccessId(null), 2000);
+      }
+    } catch (err) {
+      console.error('Share failed:', err);
+    } finally {
+      setSharingId(null);
+    }
   };
 
   const handleBatchExport = async () => {
     if (isExporting || items.length === 0) return;
     setIsExporting(true);
     setExportProgress(0);
+    setStatusMessage(null);
 
     try {
       const zip = new JSZip();
       const folder = zip.folder('photogenix-export');
+      let exportedCount = 0;
 
-      for (let i = 0; i < items.length; i++) {
+      for (let i = 0; i < items.length; i += 1) {
         const item = items[i];
-        const url = item.processedUrl || item.originalUrl;
-        if (!url) continue;
-
         try {
-          const resp = await fetch(url);
-          const blob = await resp.blob();
-          const ext = item.mediaType === 'video' ? 'mp4' : (blob.type.includes('png') ? 'png' : 'jpg');
-          const name = `${String(i + 1).padStart(3, '0')}_${item.lastTool || 'original'}.${ext}`;
-          folder!.file(name, blob);
+          const blob = await renderItemJpegBlob(item);
+          if (blob) {
+            const name = `${String(i + 1).padStart(3, '0')}_${item.id.slice(0, 6)}.jpg`;
+            folder!.file(name, blob);
+            exportedCount += 1;
+          }
         } catch (e) {
           console.warn(`Skip export for ${item.id}:`, e);
         }
-
-        setExportProgress(Math.round(((i + 1) / items.length) * 100));
+        setExportProgress(Math.round(((i + 1) / items.length) * 85));
       }
 
       const content = await zip.generateAsync({ type: 'blob' }, (meta) => {
-        setExportProgress(Math.round(meta.percent));
+        setExportProgress(85 + Math.round(meta.percent * 0.15));
       });
 
+      const zipUrl = URL.createObjectURL(content);
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(content);
+      a.href = zipUrl;
       a.download = `photogenix-export-${new Date().toISOString().slice(0, 10)}.zip`;
       a.click();
-      URL.revokeObjectURL(a.href);
+      window.setTimeout(() => URL.revokeObjectURL(zipUrl), 5000);
+      setStatusMessage(`Exported ${exportedCount} developed photo${exportedCount === 1 ? '' : 's'} to ZIP.`);
     } catch (e) {
-      console.error("Export failed:", e);
+      console.error('Export failed:', e);
+      setStatusMessage('Batch ZIP export failed.');
     } finally {
       setIsExporting(false);
       setExportProgress(0);
@@ -89,62 +131,106 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-slate-950 flex flex-col animate-in fade-in duration-200">
-      <div className="h-16 border-b border-slate-800 flex items-center justify-between px-6 bg-slate-900/50 backdrop-blur-sm">
-        <div className="flex items-center gap-4">
-           <button onClick={onClose} className="p-2 hover:bg-slate-800 rounded-full text-slate-400 hover:text-white transition-colors">
-              <ArrowLeft size={20} />
-           </button>
-           <h2 className="text-lg font-bold text-white flex items-center gap-2">
-             <Grid3X3 className="text-indigo-500" size={20} />
-             Review Session ({items.length})
-           </h2>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant="primary"
-            onClick={handleBatchExport}
-            isLoading={isExporting}
-            icon={<Package size={16}/>}
+    <div
+      className="fixed inset-0 z-[60] bg-ground flex flex-col"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Review session"
+    >
+      <div className="h-12 border-b border-line flex items-center justify-between px-4 bg-pane shrink-0">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back to studio"
+            className="w-8 h-8 flex items-center justify-center hover:bg-elevated rounded-sm text-pg-text-2 hover:text-pg-text transition-colors"
           >
-            {isExporting ? `EXPORTING ${exportProgress}%` : `EXPORT_ALL (${items.length})`}
-          </Button>
+            <ArrowLeft size={16} />
+          </button>
+          <h2 className="text-sm font-semibold text-pg-text flex items-center gap-2">
+            <Grid3X3 className="text-accent-line" size={16} />
+            <span>Review session ({items.length})</span>
+          </h2>
+          {statusMessage && (
+            <span className="text-xs text-accent-line" role="status">
+              {statusMessage}
+            </span>
+          )}
         </div>
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={handleBatchExport}
+          isLoading={isExporting}
+          disabled={items.length === 0}
+          icon={<Package size={14} />}
+        >
+          {isExporting ? `Exporting ${exportProgress}%` : `Export all (${items.length})`}
+        </Button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-8 custom-scrollbar bg-[#0a0f1e]">
-         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 max-w-7xl mx-auto">
-            {items.map((item) => (
-               <div key={item.id} className="bg-slate-900 border border-slate-800 rounded-sm overflow-hidden shadow-xl group flex flex-col">
-                  <div className="relative aspect-[4/5] bg-black/40">
-                    <img src={item.processedUrl || item.originalUrl} className="w-full h-full object-cover" alt="Result" />
-                    <div className="absolute top-2 left-2 flex flex-col gap-1 z-30">
-                        {item.metadata?.recoveredHighlights && (
-                            <div className="bg-emerald-500/90 text-white text-[8px] font-bold px-2 py-0.5 rounded-sm flex items-center gap-1 shadow-lg">
-                                <Zap size={8} /> HIGHLIGHTS_RECOVERED
-                            </div>
-                        )}
-                        {item.metadata?.noiseReduced && (
-                            <div className="bg-signal/90 text-white text-[8px] font-bold px-2 py-0.5 rounded-sm flex items-center gap-1 shadow-lg">
-                                <ShieldCheck size={8} /> NR_APPLIED
-                            </div>
-                        )}
-                    </div>
+      <div className="flex-1 overflow-y-auto p-6 bg-viewer">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 max-w-7xl mx-auto">
+          {items.map((item, idx) => (
+            <div
+              key={item.id}
+              className="bg-pane border border-line rounded-sm overflow-hidden flex flex-col"
+            >
+              <div className="relative aspect-[4/5] bg-ground">
+                {item.processedUrl || item.originalUrl ? (
+                  <img
+                    src={item.processedUrl || item.originalUrl}
+                    className="w-full h-full object-cover"
+                    alt={`Photo ${idx + 1}`}
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-xs text-pg-text-3">
+                    Decoding…
                   </div>
-                  <div className="p-4 border-t border-slate-800 bg-slate-900 flex items-center justify-between">
-                     <span className="text-[10px] font-mono text-slate-500">{item.lastTool || 'ORIGINAL'}</span>
-                     <div className="flex gap-2">
-                        <button onClick={() => handleShare(item)} className="p-1.5 text-slate-400 hover:text-white bg-slate-800 rounded-sm border border-slate-700">
-                           {sharingId === item.id ? <Loader2 size={12} className="animate-spin" /> : copySuccessId === item.id ? <Check size={12} /> : <Share2 size={12} />}
-                        </button>
-                        <a href={item.processedUrl || item.originalUrl} download={`photogenix_${item.id}.jpg`} className="p-1.5 text-slate-400 hover:text-white bg-slate-800 rounded-sm border border-slate-700">
-                           <Download size={12} />
-                        </a>
-                     </div>
-                  </div>
-               </div>
-            ))}
-         </div>
+                )}
+                {item.isRaw && (
+                  <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-sm bg-ground/90 border border-line text-[11px] font-mono text-pg-text">
+                    {item.fileExtension?.toUpperCase() || 'RAW'}
+                  </span>
+                )}
+              </div>
+              <div className="px-3 py-2 border-t border-line flex items-center justify-between">
+                <span className="text-[11px] font-mono text-pg-text-2 truncate">
+                  {item.lastTool || 'Developed'}
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`Share photo ${idx + 1}`}
+                    onClick={() => handleShare(item)}
+                    className="w-7 h-7 flex items-center justify-center text-pg-text-2 hover:text-pg-text bg-sunken hover:bg-elevated rounded-sm border border-line"
+                  >
+                    {sharingId === item.id ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : copySuccessId === item.id ? (
+                      <Check size={12} className="text-ok" />
+                    ) : (
+                      <Share2 size={12} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Download developed photo ${idx + 1}`}
+                    onClick={() => handleSingleDownload(item, idx)}
+                    disabled={downloadingId === item.id}
+                    className="w-7 h-7 flex items-center justify-center text-pg-text-2 hover:text-pg-text bg-sunken hover:bg-elevated rounded-sm border border-line"
+                  >
+                    {downloadingId === item.id ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Download size={12} />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

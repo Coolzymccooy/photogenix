@@ -22,3 +22,11 @@ View your app in AI Studio: https://ai.studio/apps/drive/1bHjHI-FhtXpmPa3qz3pQ1C
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+## Licences
+
+PhotoGenix is a paid, closed-source product, so everything it ships must allow that. `npm run licences` checks
+npm production packages, the Rust crates in the desktop app and WASM engine, and every AI model file against
+`licences/policy.json` (models are listed in `licences/models.json`). `npm test` runs the same check. Never add a
+GPL, AGPL, research-only or non-commercial dependency or model; an exception needs its reason and duty recorded in
+the policy file.

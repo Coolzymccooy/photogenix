@@ -1,0 +1,53 @@
+{
+  "$comment": "Licence gate for everything PhotoGenix ships: npm production packages, Rust crates in the desktop app and WASM engine, and AI model files. Checked by scripts/licence-gate.cjs (npm run licences) and tests/licenceGate.test.ts. PhotoGenix is a paid, closed-source product, so copyleft that would cover our own code (GPL, AGPL, SSPL) and anything research-only or non-commercial is refused. Add an exception only with the reason and the duty it brings. `declared` is what the package metadata says when it differs from what we actually take (`licence`), as when a crate bundles C code under another licence.",
+  "allowed": [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "Zlib",
+    "Unlicense",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "BlueOak-1.0.0",
+    "BSL-1.0",
+    "MPL-2.0",
+    "CC-BY-4.0",
+    "Python-2.0"
+  ],
+  "exceptions": [
+    {
+      "ecosystem": "cargo",
+      "name": "rsraw-sys",
+      "declared": "MIT",
+      "licence": "CDDL-1.0",
+      "reason": "Its crate metadata says MIT, but it compiles LibRaw (raw decoding) into the app statically. LibRaw is offered under LGPL-2.1 or CDDL-1.0; we take CDDL-1.0, whose copyleft covers only LibRaw's own files.",
+      "duty": "Ship LibRaw's copyright notice and CDDL text, and publish the source of any LibRaw file we change (we change none)."
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@img/sharp-libvips-*",
+      "licence": "LGPL-3.0-or-later",
+      "reason": "libvips, loaded by the export server through sharp as a separate shared library (dynamic linking).",
+      "duty": "Keep it a separate, replaceable shared library; ship its notice and licence text."
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@img/sharp-win32-*",
+      "licence": "Apache-2.0 AND LGPL-3.0-or-later",
+      "reason": "sharp's Windows build, which carries the same dynamically loaded libvips.",
+      "duty": "As for @img/sharp-libvips-*."
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@img/sharp-wasm32",
+      "licence": "Apache-2.0 AND LGPL-3.0-or-later AND MIT",
+      "reason": "sharp's WebAssembly fallback with libvips as a separate module.",
+      "duty": "As for @img/sharp-libvips-*."
+    }
+  ]
+}

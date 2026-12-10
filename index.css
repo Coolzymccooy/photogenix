@@ -1,0 +1,58 @@
+@import "./styles/tokens.css";
+@import "./styles/studio.css";
+@import "./styles/deliver.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Root stays 16px so Tailwind rem sizes mean what they say (spec §4). UI base size is set on body. */
+  html {
+    font-size: 16px;
+  }
+
+  body {
+    background-color: var(--pg-ground);
+    color: var(--pg-text);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 16px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--pg-accent-line);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--pg-ground);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--pg-hairline);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--pg-hairline-strong);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

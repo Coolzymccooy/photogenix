@@ -1,28 +1,8 @@
 // server/raw.routes.cjs
-// -------------------------------------------------------------
-// RAW endpoints for Photogenix (Docker / Render ready)
-//
-// Routes:
-//   POST /api/raw/preview  -> multipart RAW -> JPEG preview
-//   POST /api/raw/develop  -> multipart RAW -> JPEG -> Gemini
-//   GET  /api/raw/diag     -> verify dcraw + imagemagick exist
-//
-// REQUIREMENTS (Docker image):
-//   apt-get install -y dcraw imagemagick
-// -------------------------------------------------------------
-
-// server/raw.routes.cjs
-// -------------------------------------------------------------
-// RAW endpoints for Photogenix (Docker / Render ready)
-//
-// Routes:
-//   POST /api/raw/preview  -> multipart RAW -> JPEG preview
-//   POST /api/raw/develop  -> multipart RAW -> JPEG -> Gemini
-//   GET  /api/raw/diag     -> verify dcraw + imagemagick exist
-//
-// REQUIREMENTS (Docker image):
-//   apt-get install -y dcraw imagemagick
-// -------------------------------------------------------------
+// RAW endpoints for PhotoGenix:
+//   POST /api/raw/preview -> multipart RAW -> JPEG preview
+//   POST /api/raw/develop -> multipart RAW -> JPEG -> Gemini
+//   GET  /api/raw/diag    -> check dcraw + ImageMagick (magick or convert) availability
 
 const fs = require("fs");
 const path = require("path");
@@ -32,16 +12,80 @@ const express = require("express");
 const multer = require("multer");
 const { spawn } = require("child_process");
 
-module.exports = function createRawRouter({ callGeminiImage }) {
+function defaultRun(cmd, args, { timeoutMs = 120_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const out = [];
+    const err = [];
+
+    const t = setTimeout(() => {
+      try { p.kill("SIGKILL"); } catch {}
+      reject(new Error(`${cmd}_TIMEOUT`));
+    }, timeoutMs);
+
+    p.stdout.on("data", (d) => out.push(d));
+    p.stderr.on("data", (d) => err.push(d));
+
+    p.on("error", (e) => {
+      clearTimeout(t);
+      reject(e);
+    });
+
+    p.on("close", (code) => {
+      clearTimeout(t);
+      const stdout = Buffer.concat(out);
+      const stderr = Buffer.concat(err).toString("utf8");
+      if (code === 0) return resolve({ stdout, stderr });
+      reject(new Error(`${cmd}_FAILED_${code}: ${stderr}`));
+    });
+  });
+}
+
+async function defaultHasBinary(bin) {
+  try {
+    const checkCmd = process.platform === "win32" ? "where" : "which";
+    await defaultRun(checkCmd, [bin], { timeoutMs: 8_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function inspectRawDependencies(hasBinary = defaultHasBinary) {
+  const dcraw = await hasBinary("dcraw");
+  const magick = await hasBinary("magick");
+  const convert = magick ? true : await hasBinary("convert");
+  const imageMagickBinary = magick ? "magick" : convert ? "convert" : null;
+
+  const missing = [];
+  if (!dcraw) missing.push("dcraw");
+  if (!imageMagickBinary) missing.push("ImageMagick (magick or convert)");
+
+  const ready = missing.length === 0;
+  const message = ready
+    ? "RAW processing dependencies are available."
+    : `RAW processing requires dcraw and ImageMagick. Missing: ${missing.join(", ")}. Install them (e.g. brew install dcraw imagemagick on macOS, or apt-get install dcraw imagemagick on Linux) or use the Release 1 LibRaw engine.`;
+
+  return {
+    ready,
+    missing,
+    message,
+    deps: {
+      dcraw,
+      magick,
+      convert: Boolean(imageMagickBinary),
+      imageMagickBinary,
+    },
+  };
+}
+
+function createRawRouter({ callGeminiImage, hasBinary = defaultHasBinary, run = defaultRun }) {
   if (typeof callGeminiImage !== "function") {
     throw new Error("raw.routes.cjs requires callGeminiImage(parts, aspectRatio)");
   }
 
   const router = express.Router();
 
-  // -------------------------------------------------------------
-  // Upload configuration (disk, temp)
-  // -------------------------------------------------------------
   const upload = multer({
     storage: multer.diskStorage({
       destination: (_req, _file, cb) => {
@@ -56,7 +100,7 @@ module.exports = function createRawRouter({ callGeminiImage }) {
       },
     }),
     limits: {
-      fileSize: Number(process.env.MAX_UPLOAD_BYTES || 60 * 1024 * 1024), // 60MB
+      fileSize: Number(process.env.MAX_UPLOAD_BYTES || 150 * 1024 * 1024),
     },
   });
 
@@ -65,138 +109,72 @@ module.exports = function createRawRouter({ callGeminiImage }) {
   }
 
   function fail(res, status, error, details) {
-    return res.status(status).json({ ok: false, error, details });
-  }
-
-  // -------------------------------------------------------------
-  // Process helpers
-  // -------------------------------------------------------------
-  function run(cmd, args, { timeoutMs = 120_000 } = {}) {
-    return new Promise((resolve, reject) => {
-      const p = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
-      const out = [];
-      const err = [];
-
-      const t = setTimeout(() => {
-        try { p.kill("SIGKILL"); } catch {}
-        reject(new Error(`${cmd}_TIMEOUT`));
-      }, timeoutMs);
-
-      p.stdout.on("data", (d) => out.push(d));
-      p.stderr.on("data", (d) => err.push(d));
-
-      p.on("error", (e) => {
-        clearTimeout(t);
-        reject(e);
-      });
-
-      p.on("close", (code) => {
-        clearTimeout(t);
-        const stdout = Buffer.concat(out);
-        const stderr = Buffer.concat(err).toString("utf8");
-        if (code === 0) return resolve({ stdout, stderr });
-        reject(new Error(`${cmd}_FAILED_${code}: ${stderr}`));
-      });
-    });
-  }
-
-  async function hasBinary(bin) {
-    try {
-      await run("sh", ["-lc", `command -v ${bin}`], { timeoutMs: 8_000 });
-      return true;
-    } catch {
-      return false;
-    }
+    return res.status(status).json({ ok: false, error, ...(details ? { details } : {}) });
   }
 
   function safeUnlink(p) {
     try { if (p) fs.unlinkSync(p); } catch {}
   }
 
-  // -------------------------------------------------------------
-  // RAW -> JPEG (dcraw -> TIFF -> ImageMagick convert)
-  // -------------------------------------------------------------
   async function rawToJpegBuffer(rawPath) {
+    const diag = await inspectRawDependencies(hasBinary);
+    if (!diag.ready) {
+      const err = new Error(diag.message);
+      err.code = "MISSING_RAW_DEPENDENCIES";
+      err.missing = diag.missing;
+      throw err;
+    }
+
     const base = rawPath.replace(/\.[^.]+$/, "");
     const tiffPath = `${base}.tiff`;
     const jpgPath = `${base}.jpg`;
 
-    const hasDcraw = await hasBinary("dcraw");
-    const hasConvert = await hasBinary("convert");
-
-    if (!hasDcraw) throw new Error("MISSING_DEP_dcraw");
-    if (!hasConvert) throw new Error("MISSING_DEP_imagemagick");
-
-    // dcraw:
-    //  -w  camera white balance
-    //  -q3 AHD interpolation
-    //  -6  16-bit output
-    //  -T  write TIFF
-    //  (Note: -O flag removed because older dcraw versions on Debian Bullseye don't support it.
-    //   dcraw writes to {base}.tiff by default when -T is used.)
+    await run("dcraw", ["-w", "-q", "3", "-6", "-T", rawPath], { timeoutMs: 180_000 });
     await run(
-      "dcraw",
-      ["-w", "-q", "3", "-6", "-T", rawPath],
-      { timeoutMs: 180_000 }
-    );
-
-    // ImageMagick: TIFF -> JPEG
-    await run(
-      "convert",
+      diag.deps.imageMagickBinary,
       [tiffPath, "-strip", "-quality", "92", jpgPath],
       { timeoutMs: 120_000 }
     );
 
     const buf = fs.readFileSync(jpgPath);
-
     safeUnlink(tiffPath);
     safeUnlink(jpgPath);
-
     return buf;
   }
 
-  // -------------------------------------------------------------
-  // Diagnostics
-  // -------------------------------------------------------------
   router.get("/diag", async (_req, res) => {
+    const diag = await inspectRawDependencies(hasBinary);
     return ok(res, {
-      deps: {
-        dcraw: await hasBinary("dcraw"),
-        convert: await hasBinary("convert"),
-      },
+      ...diag,
       tmpDir: path.join(os.tmpdir(), "photogenix_raw"),
-      maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES || 60 * 1024 * 1024),
+      maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES || 150 * 1024 * 1024),
     });
   });
 
-  // -------------------------------------------------------------
-  // Routes
-  // -------------------------------------------------------------
-
-  // POST /api/raw/preview
   router.post("/preview", upload.single("file"), async (req, res) => {
     try {
       if (!req.file?.path) throw new Error("MISSING_FILE");
-
       const jpgBuf = await rawToJpegBuffer(req.file.path);
       safeUnlink(req.file.path);
-
       return ok(res, {
         jpegBase64: jpgBuf.toString("base64"),
         jpegUrl: `data:image/jpeg;base64,${jpgBuf.toString("base64")}`,
       });
     } catch (e) {
       safeUnlink(req.file?.path);
-      const msg = String(e?.message || e || "RAW_PREVIEW_FAILED");
-      return fail(res, msg.startsWith("MISSING_DEP_") ? 500 : 400, msg);
+      if (e && e.code === "MISSING_RAW_DEPENDENCIES") {
+        return fail(res, 503, "MISSING_RAW_DEPENDENCIES", {
+          message: e.message,
+          missing: e.missing,
+        });
+      }
+      return fail(res, 400, e?.message === "MISSING_FILE" ? "MISSING_FILE" : "RAW_PREVIEW_FAILED");
     }
   });
 
-  // POST /api/raw/develop
   router.post("/develop", upload.single("file"), async (req, res) => {
     try {
       if (!req.file?.path) throw new Error("MISSING_FILE");
-
       const aspectRatio = req.body?.aspectRatio;
       const prompt =
         req.body?.prompt ||
@@ -204,7 +182,6 @@ module.exports = function createRawRouter({ callGeminiImage }) {
 
       const jpgBuf = await rawToJpegBuffer(req.file.path);
       const jpegBase64 = jpgBuf.toString("base64");
-
       safeUnlink(req.file.path);
 
       const imageBase64 = await callGeminiImage(
@@ -223,10 +200,18 @@ module.exports = function createRawRouter({ callGeminiImage }) {
       });
     } catch (e) {
       safeUnlink(req.file?.path);
-      const msg = String(e?.message || e || "RAW_DEVELOP_FAILED");
-      return fail(res, msg.startsWith("MISSING_DEP_") ? 500 : 400, msg);
+      if (e && e.code === "MISSING_RAW_DEPENDENCIES") {
+        return fail(res, 503, "MISSING_RAW_DEPENDENCIES", {
+          message: e.message,
+          missing: e.missing,
+        });
+      }
+      return fail(res, 400, e?.message === "MISSING_FILE" ? "MISSING_FILE" : "RAW_DEVELOP_FAILED");
     }
   });
 
   return router;
-};
+}
+
+createRawRouter.inspectRawDependencies = inspectRawDependencies;
+module.exports = createRawRouter;

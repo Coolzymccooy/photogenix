@@ -1,0 +1,106 @@
+/* PhotoGenix Design Tokens — docs/PRODUCT_DESIGN_SYSTEM.md
+ * Strictly achromatic neutral ramp (R=G=B) so studio chrome never tints photos.
+ * All contrast pairs verified >= 4.5:1 AA (text) / >= 3.0:1 (UI boundaries).
+ */
+
+:root {
+  /* Typography */
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-xs: 11px;
+  --lh-xs: 14px;
+  --text-sm: 12px;
+  --lh-sm: 16px;
+  --text-base: 13px;
+  --lh-base: 18px;
+  --text-lg: 16px;
+  --lh-lg: 22px;
+  --text-xl: 20px;
+  --lh-xl: 26px;
+
+  /* Darkroom Neutral (workstation) */
+  --pg-ground: #141414;
+  --pg-viewer: #181818;
+  --pg-viewer-mid: #4D4D4D;
+  --pg-viewer-50: #808080;
+  --pg-pane: #1E1E1E;
+  --pg-sunken: #282828;
+  --pg-elevated: #333333;
+  --pg-hairline: #383838;
+  --pg-hairline-strong: #757575;
+
+  --pg-text: #F2F2F2;
+  --pg-text-2: #C8C8C8;
+  --pg-text-3: #9E9E9E;
+
+  --pg-accent: #146E78;
+  --pg-accent-hover: #1A818C;
+  --pg-accent-line: #4EB8C4;
+  --pg-accent-tint: #162E32;
+
+  --pg-ok: #5CC97B;
+  --pg-warn: #E5B23A;
+  --pg-danger: #B83232;
+  --pg-danger-text: #F27979;
+
+  /* User photo colour tags (metadata dots only, never UI chrome) */
+  --tag-red: #D9534F;
+  --tag-orange: #E08A3C;
+  --tag-yellow: #D9B83C;
+  --tag-green: #58B368;
+  --tag-blue: #4D8FD6;
+  --tag-purple: #9B72CF;
+
+  /* Gallery Paper (daylight client gallery) */
+  --cg-ground: #FAFAFA;
+  --cg-surface: #FFFFFF;
+  --cg-sunken: #F0F0F0;
+  --cg-hairline: #E0E0E0;
+  --cg-hairline-strong: #8A8A8A;
+  --cg-text: #141414;
+  --cg-text-2: #525252;
+  --cg-text-3: #666666;
+  --cg-accent: #146E78;
+  --cg-accent-hover: #1A818C;
+
+  /* Spacing (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
+
+  /* Elevation (popovers/dialogs only) */
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  /* Motion */
+  --dur-fast: 140ms;
+  --dur-med: 200ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Shell geometry */
+  --topbar-h: 40px;
+  --statusbar-h: 28px;
+  --left-panel-w: 280px;
+  --right-panel-w: 260px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0.01ms;
+    --dur-med: 0.01ms;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

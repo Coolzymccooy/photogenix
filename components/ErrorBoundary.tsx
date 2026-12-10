@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 
 interface Props {
   children: React.ReactNode;
@@ -36,35 +36,23 @@ export class ErrorBoundary extends React.Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="h-screen w-screen bg-base flex items-center justify-center font-mono">
-          <div className="max-w-md w-full bg-surface border border-line rounded-sm p-8 text-center space-y-6">
-            <div className="w-16 h-16 mx-auto bg-red-950/30 border border-red-500/30 rounded-full flex items-center justify-center">
-              <AlertTriangle size={28} className="text-red-400" />
+        <div className="h-screen w-screen bg-ground flex items-center justify-center" role="alert">
+          <div className="pg-dialog" style={{ width: 400 }}>
+            <div className="pg-dialog-head">
+              <span>Something went wrong</span>
             </div>
-            <div className="space-y-2">
-              <h2 className="text-lg font-bold text-white uppercase tracking-wider">ENGINE_FAULT</h2>
-              <p className="text-zinc-500 text-xs leading-relaxed">
-                An unexpected error occurred. Your work is saved automatically.
+            <div className="pg-dialog-body space-y-3">
+              <p className="pg-caption text-pg-text-2" title={this.state.error?.message}>
+                Your work is saved.
               </p>
-              {this.state.error && (
-                <p className="text-red-400/70 text-[10px] mt-3 bg-base p-2 rounded-sm border border-line overflow-auto max-h-20">
-                  {this.state.error.message}
-                </p>
-              )}
-            </div>
-            <div className="flex gap-3">
-              <button
-                onClick={this.handleDismiss}
-                className="flex-1 py-3 text-xs uppercase tracking-widest font-bold bg-base border border-line text-zinc-400 hover:text-white hover:border-zinc-500 transition-colors rounded-sm"
-              >
-                DISMISS
-              </button>
-              <button
-                onClick={this.handleReload}
-                className="flex-1 py-3 text-xs uppercase tracking-widest font-bold bg-signal text-white hover:bg-indigo-600 transition-colors rounded-sm flex items-center justify-center gap-2"
-              >
-                <RefreshCw size={12} /> RELOAD
-              </button>
+              <div className="flex gap-1 justify-end">
+                <button type="button" className="pg-chip-btn" onClick={this.handleDismiss}>
+                  Dismiss
+                </button>
+                <button type="button" className="pg-chip-btn is-primary inline-flex items-center gap-1" onClick={this.handleReload}>
+                  <RefreshCw size={12} /> Reload
+                </button>
+              </div>
             </div>
           </div>
         </div>

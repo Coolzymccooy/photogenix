@@ -15,6 +15,8 @@
  * - RAW (multipart): /api/raw/develop
  */
 
+import { runAiTask } from "./aiBroker";
+
 type ApiOk<T> = { ok: true; data: T };
 type ApiFail = { ok: false; error: string; details?: any };
 type ApiRes<T> = ApiOk<T> | ApiFail;
@@ -28,14 +30,60 @@ type ApiRes<T> = ApiOk<T> | ApiFail;
  * Back-compat:
  * - callers might pass "/ai/..." or "/raw/..." -> we auto-prefix "/api"
  */
-// API base (Vercel -> Render). If empty, we fall back to relative /api (works with Vite proxy locally)
+// API base (Vercel -> Render). If empty:
+// - Dev / Web: keep relative /api (served by Vite proxy or same-origin host)
+// - Packaged Tauri desktop (tauri://localhost or http://tauri.localhost): route to local Express backend
 const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || "";
 const API_KEY = (import.meta as any).env?.VITE_APP_API_KEY || "";
+const DESKTOP_BACKEND_ORIGIN = "http://127.0.0.1:5051";
 
-// Builds absolute URL if API_BASE is set, otherwise keeps relative (local dev proxy)
+export function resolveApiUrl(
+  path: string,
+  opts?: { apiBase?: string; locationProtocol?: string; locationHost?: string; isTauri?: boolean }
+): string {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  const withApi = normalized.startsWith("/api/") ? normalized : `/api${normalized}`;
+  const explicitBase = opts?.apiBase ?? API_BASE;
+  if (explicitBase) return `${explicitBase.replace(/\/+$/, "")}${withApi}`;
+
+  const isTauri =
+    opts?.isTauri ??
+    (typeof window !== "undefined" &&
+      Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ || (window as unknown as Record<string, unknown>).__TAURI__));
+  const proto = opts?.locationProtocol ?? (typeof window !== "undefined" ? window.location.protocol : "");
+  const host = opts?.locationHost ?? (typeof window !== "undefined" ? window.location.hostname : "");
+  const isPackagedTauriOrigin =
+    isTauri && (proto === "tauri:" || host === "tauri.localhost");
+
+  if (isPackagedTauriOrigin) {
+    return `${DESKTOP_BACKEND_ORIGIN}${withApi}`;
+  }
+  return withApi;
+}
+
 function apiUrl(path: string) {
-  if (!API_BASE) return path;
-  return `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+  return resolveApiUrl(path);
+}
+
+export interface RawDiagResult {
+  ready: boolean;
+  missing: string[];
+  message: string;
+  deps: {
+    dcraw: boolean;
+    magick: boolean;
+    convert: boolean;
+    imageMagickBinary: string | null;
+  };
+}
+
+export async function checkRawDiag(): Promise<RawDiagResult> {
+  const r = await fetch(apiUrl("/api/raw/diag"), { headers: { ...authHeaders() } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j?.ok === false) {
+    throw new Error(j?.error || `HTTP_${r.status}`);
+  }
+  return j.data as RawDiagResult;
 }
 
 function authHeaders(): Record<string, string> {
@@ -44,7 +92,7 @@ function authHeaders(): Record<string, string> {
   return headers;
 }
 
-async function postJson<T>(path: string, body: any): Promise<T> {
+export async function postJson<T>(path: string, body: any): Promise<T> {
   const r = await fetch(apiUrl(path), {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
@@ -53,7 +101,7 @@ async function postJson<T>(path: string, body: any): Promise<T> {
 
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j?.ok === false) {
-    throw new Error(j?.error || `HTTP_${r.status}`);
+    throw new Error(j?.details?.message || j?.error || `HTTP_${r.status}`);
   }
   return j.data as T;
 }
@@ -66,7 +114,7 @@ async function postForm<T>(path: string, form: FormData): Promise<T> {
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j?.ok === false) {
-    throw new Error(j?.error || `HTTP_${r.status}`);
+    throw new Error(j?.details?.message || j?.error || `HTTP_${r.status}`);
   }
   return j.data as T;
 }
@@ -158,27 +206,44 @@ export type DevelopRawResult = {
   developedUrl: string;    // old name
 };
 
+export async function previewRawFile(file: File): Promise<{ jpegUrl: string; jpegBase64: string }> {
+  const form = new FormData();
+  form.append("file", file);
+  return postForm<{ jpegUrl: string; jpegBase64: string }>("/api/raw/preview", form);
+}
+
 export async function developRawFromFile(
   file: File,
   opts?: { prompt?: string; aspectRatio?: string }
 ): Promise<DevelopRawResult> {
-  const form = new FormData();
-  form.append("file", file);
-  if (opts?.prompt) form.append("prompt", opts.prompt);
-  if (opts?.aspectRatio) form.append("aspectRatio", opts.aspectRatio);
+  const { data } = await runAiTask(
+    {
+      task: "raw_develop",
+      prompt: opts?.prompt || "RAW develop",
+      estimatedCredits: 1,
+    },
+    async () => {
+      const form = new FormData();
+      form.append("file", file);
+      if (opts?.prompt) form.append("prompt", opts.prompt);
+      if (opts?.aspectRatio) form.append("aspectRatio", opts.aspectRatio);
 
-  const data = await postForm<{ imageBase64: string; previewJpegBase64?: string }>(
-    "/api/raw/develop",
-    form
+      const res = await postForm<{ imageBase64: string; previewJpegBase64?: string; model?: string }>(
+        "/api/raw/develop",
+        form
+      );
+      const imageUrl = `data:image/jpeg;base64,${res.imageBase64}`;
+      const previewUrl = res.previewJpegBase64
+        ? `data:image/jpeg;base64,${res.previewJpegBase64}`
+        : undefined;
+      return {
+        data: { imageUrl, previewUrl, developedUrl: imageUrl },
+        model: res.model,
+        outputUrl: imageUrl,
+      };
+    }
   );
-
-  const imageUrl = `data:image/jpeg;base64,${data.imageBase64}`;
-  const previewUrl = data.previewJpegBase64
-    ? `data:image/jpeg;base64,${data.previewJpegBase64}`
-    : undefined;
-
-  // ✅ return BOTH shapes so App.tsx won’t break
-  return { imageUrl, previewUrl, developedUrl: imageUrl };
+  return data;
 }
 
 // ✅ export alias so your existing imports don’t break
@@ -210,53 +275,93 @@ export async function transformImage(
   instruction: string,
   aspectRatio?: string
 ): Promise<string> {
-  const imageBase64 = await urlToBase64(sourceUrl);
-
-  const data = await postJson<{ imageBase64: string }>("/ai/transform-image", {
-    imageBase64,
-    instruction,
-    aspectRatio,
-  });
-
-  return base64ToDataUrl(data.imageBase64, "image/png");
+  const { data } = await runAiTask(
+    {
+      task: "transform_image",
+      prompt: instruction,
+      estimatedCredits: 1,
+      inputUrl: sourceUrl,
+    },
+    async () => {
+      const imageBase64 = await urlToBase64(sourceUrl);
+      const res = await postJson<{ imageBase64: string; model?: string }>("/ai/transform-image", {
+        imageBase64,
+        instruction,
+        aspectRatio,
+      });
+      const outUrl = base64ToDataUrl(res.imageBase64, "image/png");
+      return { data: outUrl, model: res.model, outputUrl: outUrl };
+    }
+  );
+  return data;
 }
 
 export async function combineImages(
   sourceUrls: string[],
   instruction: string
 ): Promise<string> {
-  const imagesBase64 = await Promise.all(sourceUrls.map(urlToBase64));
-
-  const data = await postJson<{ imageBase64: string }>("/ai/combine-images", {
-    imagesBase64,
-    instruction,
-  });
-
-  return base64ToDataUrl(data.imageBase64, "image/png");
+  const { data } = await runAiTask(
+    {
+      task: "combine_images",
+      prompt: instruction,
+      estimatedCredits: 1,
+      inputUrl: sourceUrls[0],
+    },
+    async () => {
+      const imagesBase64 = await Promise.all(sourceUrls.map(urlToBase64));
+      const res = await postJson<{ imageBase64: string; model?: string }>("/ai/combine-images", {
+        imagesBase64,
+        instruction,
+      });
+      const outUrl = base64ToDataUrl(res.imageBase64, "image/png");
+      return { data: outUrl, model: res.model, outputUrl: outUrl };
+    }
+  );
+  return data;
 }
 
 export async function applyWatermark(
   sourceUrl: string,
   watermarkText: string
 ): Promise<string> {
-  const imageBase64 = await urlToBase64(sourceUrl);
-
-  const data = await postJson<{ imageBase64: string }>("/ai/apply-watermark", {
-    imageBase64,
-    watermarkText,
-  });
-
-  return base64ToDataUrl(data.imageBase64, "image/png");
+  const { data } = await runAiTask(
+    {
+      task: "apply_watermark",
+      prompt: `Watermark: ${watermarkText}`,
+      estimatedCredits: 1,
+      inputUrl: sourceUrl,
+    },
+    async () => {
+      const imageBase64 = await urlToBase64(sourceUrl);
+      const res = await postJson<{ imageBase64: string; model?: string }>("/ai/apply-watermark", {
+        imageBase64,
+        watermarkText,
+      });
+      const outUrl = base64ToDataUrl(res.imageBase64, "image/png");
+      return { data: outUrl, model: res.model, outputUrl: outUrl };
+    }
+  );
+  return data;
 }
 
 export async function superProcess(sourceUrl: string): Promise<string> {
-  const imageBase64 = await urlToBase64(sourceUrl);
-
-  const data = await postJson<{ imageBase64: string }>("/ai/super-process", {
-    imageBase64,
-  });
-
-  return base64ToDataUrl(data.imageBase64, "image/png");
+  const { data } = await runAiTask(
+    {
+      task: "super_process",
+      prompt: "Super enhance",
+      estimatedCredits: 1,
+      inputUrl: sourceUrl,
+    },
+    async () => {
+      const imageBase64 = await urlToBase64(sourceUrl);
+      const res = await postJson<{ imageBase64: string; model?: string }>("/ai/super-process", {
+        imageBase64,
+      });
+      const outUrl = base64ToDataUrl(res.imageBase64, "image/png");
+      return { data: outUrl, model: res.model, outputUrl: outUrl };
+    }
+  );
+  return data;
 }
 
 export async function healSpot(
@@ -265,26 +370,45 @@ export async function healSpot(
   y: number,
   radius: number
 ): Promise<string> {
-  const imageBase64 = await urlToBase64(sourceUrl);
-
-  const data = await postJson<{ imageBase64: string }>("/ai/heal-spot", {
-    imageBase64,
-    x,
-    y,
-    radius,
-  });
-
-  return base64ToDataUrl(data.imageBase64, "image/png");
+  const { data } = await runAiTask(
+    {
+      task: "heal_spot",
+      prompt: `Spot heal @ ${x.toFixed(1)}%, ${y.toFixed(1)}% (r=${radius})`,
+      estimatedCredits: 1,
+      inputUrl: sourceUrl,
+    },
+    async () => {
+      const imageBase64 = await urlToBase64(sourceUrl);
+      const res = await postJson<{ imageBase64: string; model?: string }>("/ai/heal-spot", {
+        imageBase64,
+        x,
+        y,
+        radius,
+      });
+      const outUrl = base64ToDataUrl(res.imageBase64, "image/png");
+      return { data: outUrl, model: res.model, outputUrl: outUrl };
+    }
+  );
+  return data;
 }
 
 export async function analyzeImage(sourceUrl: string): Promise<any> {
-  const imageBase64 = await urlToBase64(sourceUrl);
-
-  const data = await postJson<{ analysis: any }>("/ai/analyze-image", {
-    imageBase64,
-  });
-
-  return data.analysis;
+  const { data } = await runAiTask(
+    {
+      task: "analyze_image",
+      prompt: "Analyze image",
+      estimatedCredits: 0,
+      inputUrl: sourceUrl,
+    },
+    async () => {
+      const imageBase64 = await urlToBase64(sourceUrl);
+      const res = await postJson<{ analysis: any; model?: string }>("/ai/analyze-image", {
+        imageBase64,
+      });
+      return { data: res.analysis, model: res.model };
+    }
+  );
+  return data;
 }
 
 /**

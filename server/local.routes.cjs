@@ -61,7 +61,8 @@ module.exports = function createLocalRouter() {
 
       return ok(res, { imageBase64: await toBase64(enhanced) });
     } catch (e) {
-      return fail(res, 500, e?.message || "ENHANCE_FAILED");
+      console.warn("[photogenix-local] enhance failed:", e?.message || "unknown");
+      return fail(res, 400, "ENHANCE_FAILED");
     }
   });
 
@@ -79,7 +80,8 @@ module.exports = function createLocalRouter() {
 
       return ok(res, { imageBase64: await toBase64(sharpened) });
     } catch (e) {
-      return fail(res, 500, e?.message || "SHARPEN_FAILED");
+      console.warn("[photogenix-local] sharpen failed:", e?.message || "unknown");
+      return fail(res, 400, "SHARPEN_FAILED");
     }
   });
 
@@ -98,7 +100,8 @@ module.exports = function createLocalRouter() {
 
       return ok(res, { imageBase64: await toBase64(denoised) });
     } catch (e) {
-      return fail(res, 500, e?.message || "DENOISE_FAILED");
+      console.warn("[photogenix-local] denoise failed:", e?.message || "unknown");
+      return fail(res, 400, "DENOISE_FAILED");
     }
   });
 
@@ -142,7 +145,8 @@ module.exports = function createLocalRouter() {
 
       return ok(res, { imageBase64: await toBase64(watermarked) });
     } catch (e) {
-      return fail(res, 500, e?.message || "WATERMARK_FAILED");
+      console.warn("[photogenix-local] watermark failed:", e?.message || "unknown");
+      return fail(res, 400, "WATERMARK_FAILED");
     }
   });
 
@@ -183,7 +187,8 @@ module.exports = function createLocalRouter() {
 
       return ok(res, { imageBase64: await toBase64(cropped) });
     } catch (e) {
-      return fail(res, 500, e?.message || "CROP_FAILED");
+      console.warn("[photogenix-local] crop failed:", e?.message || "unknown");
+      return fail(res, 400, "CROP_FAILED");
     }
   });
 
@@ -202,7 +207,8 @@ module.exports = function createLocalRouter() {
 
       return ok(res, { imageBase64: await toBase64(resized) });
     } catch (e) {
-      return fail(res, 500, e?.message || "RESIZE_FAILED");
+      console.warn("[photogenix-local] resize failed:", e?.message || "unknown");
+      return fail(res, 400, "RESIZE_FAILED");
     }
   });
 

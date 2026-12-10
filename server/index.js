@@ -1,2 +1,8 @@
 // server/index.js
-require("./index.cjs");
+const { startServer } = require("./index.cjs");
+
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = { startServer };

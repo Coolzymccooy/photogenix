@@ -1,5 +1,6 @@
+import { cpSync, existsSync } from "node:fs";
 import path from "path";
-import { defineConfig } from "vite";
+import { defineConfig, type ResolvedConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 /**
@@ -7,7 +8,9 @@ import react from "@vitejs/plugin-react";
  * - Never inject API keys into the browser bundle via `define`.
  * - All Gemini calls are proxied through the backend at /api.
  */
-export default defineConfig(() => {
+export default defineConfig(({ command, mode }) => {
+  const excludeLama = command === "build" && mode !== "bundled";
+  let resolvedConfig: ResolvedConfig;
   return {
     server: {
       port: 3080,
@@ -25,8 +28,28 @@ export default defineConfig(() => {
     build: {
       outDir: "dist",
       emptyOutDir: true,
+      copyPublicDir: !excludeLama,
     },
-    plugins: [react()],
+    plugins: [
+      react(),
+      excludeLama && {
+        name: "copy-web-public-assets",
+        configResolved(config) {
+          resolvedConfig = config;
+        },
+        writeBundle({ dir }) {
+          const { publicDir } = resolvedConfig;
+          if (!dir || !publicDir || !existsSync(publicDir)) return;
+          const lama = path.join(publicDir, "models", "lama");
+          cpSync(publicDir, dir, {
+            recursive: true,
+            filter: (source) => source !== lama,
+          });
+        },
+      },
+    ],
+    // ONNX Runtime Web ships its own bundle; esbuild's pre-bundling breaks it ("ke.ic is not a function").
+    optimizeDeps: { exclude: ["onnxruntime-web"] },
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "."),
