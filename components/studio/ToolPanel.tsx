@@ -27,6 +27,10 @@ import { FACE_SLIDERS, FaceSlidersBody, FacesBody, type FaceTarget } from './ret
 import { DustBody, FocusLoupeBody, type DustState, type UpdateRecipeOf } from './refineBodies';
 import { withFaceSetting } from '../../services/retouch/faceRegions';
 import type { AutoPart } from '../../services/colour/autoAdjust';
+import { MatchLookBody, PersonalStyleBody } from './styleBodies';
+import { WatermarkBody } from './WatermarkBody';
+import type { StyleToolsState } from '../../hooks/useStyleTools';
+import type { ExportRecipesState } from '../../hooks/useExportRecipes';
 import { neutralColourTools } from '../../services/variantManager';
 import { LayersBody, StyleBrushesBody } from './layerBodies';
 import type { CursorToolId } from './cursorTools';
@@ -83,6 +87,9 @@ export interface ToolPanelProps {
   onExportXmp: () => void;
   r3: R3Props;
   generateTools: React.ReactNode;
+  styleTools: StyleToolsState;
+  onDeleteStyle: (id: string) => void;
+  exportRecipes: ExportRecipesState;
   onAutoAdjust: (parts: readonly AutoPart[]) => Promise<void>;
   /** The unedited photo the engine works from (face regions are found on it). */
   photoUrl: string | null;
@@ -267,6 +274,12 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
         return <NavigatorBody p={props.r3} />;
       case 'export-metadata':
         return <ExportMetadataBody p={props.r3} />;
+      case 'match-look':
+        return <MatchLookBody match={props.styleTools.match} />;
+      case 'personal-style':
+        return <PersonalStyleBody personal={props.styleTools.personal} onDelete={props.onDeleteStyle} />;
+      case 'watermark':
+        return <WatermarkBody recipes={props.exportRecipes} photoUrl={props.r3.navigator.imageUrl} />;
       case 'generate':
         return props.generateTools;
       case 'export':

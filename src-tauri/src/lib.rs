@@ -4,7 +4,8 @@ mod midi;
 use photogenix_engine::{
     apply_heal_patches, parse_heal_patches, split_healed_body,
     compute_histogram, decode_image_bytes, decode_image_bytes_for_preview, downscale_linear16,
-    export_jpeg, export_tiff16, layer_mask_alpha, render_rgba8, render_rgba8_and_histogram, render_rgba8_with_dims,
+    export_jpeg, export_jpeg_marked, export_tiff16, export_tiff16_marked, layer_mask_alpha, parse_watermark,
+    render_rgba8, render_rgba8_and_histogram, render_rgba8_with_dims, split_export_body,
     EditRecipe, HistogramData, LinearImage16, LocalAiBackend, LocalAiStatus, NoopLocalAiBackend,
 };
 use serde::Serialize;
@@ -462,6 +463,27 @@ fn engine_export_healed(req: Request<'_>) -> Result<Response, String> {
     Ok(Response::new(encoded))
 }
 
+/// Binary IPC: full-resolution export with a watermark (and any healed patches). Body:
+/// `[image length u32 LE][image][patches length u32 LE][patches][watermark]` (see `photogenix_engine::watermark`).
+#[tauri::command]
+fn engine_export_marked(req: Request<'_>) -> Result<Response, String> {
+    let (body, recipe) = parse_binary_engine_request(&req)?;
+    let (bytes, patch_blob, mark_blob) = split_export_body(body).map_err(|e| e.to_string())?;
+    let patches = parse_heal_patches(patch_blob).map_err(|e| e.to_string())?;
+    let mark = parse_watermark(mark_blob).map_err(|e| e.to_string())?;
+    let (decoded, _, _) = decode_desktop_image_bytes(bytes, header_str(&req, "x-photogenix-ext"), None)?;
+    let img = if patches.is_empty() { decoded } else { apply_heal_patches(&decoded, &patches) };
+    let encoded = match header_str(&req, "x-photogenix-format") {
+        Some("tiff16") => export_tiff16_marked(&img, &recipe, mark.as_ref()),
+        _ => {
+            let quality = header_str(&req, "x-photogenix-quality").and_then(|s| s.parse::<u8>().ok()).unwrap_or(92);
+            export_jpeg_marked(&img, &recipe, quality, mark.as_ref())
+        }
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(Response::new(encoded))
+}
+
 #[tauri::command]
 fn engine_local_ai_status() -> LocalAiStatus {
     NoopLocalAiBackend.status()
@@ -680,6 +702,7 @@ pub fn run() {
             engine_export_jpeg,
             engine_export_tiff16,
             engine_export_healed,
+            engine_export_marked,
             engine_local_ai_status,
             save_recipe_to_disk,
             load_recipe_from_disk,

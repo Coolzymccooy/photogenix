@@ -3,6 +3,7 @@ use crate::color::{
     u8_srgb_to_linear_u16,
 };
 use crate::recipe::{EditRecipe, HistogramData, ImageInfo};
+use crate::watermark::{apply_watermark, Watermark};
 use image::codecs::jpeg::JpegEncoder;
 use image::metadata::Orientation;
 use image::{DynamicImage, GenericImageView, ImageDecoder, ImageFormat, ImageReader};
@@ -675,13 +676,27 @@ pub fn export_jpeg(
     recipe: &EditRecipe,
     quality: u8,
 ) -> Result<Vec<u8>, EngineError> {
-    let (w, h, rgba) = render_rgba8_with_dims(src, recipe);
-    let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
-    for px in rgba.as_chunks::<4>().0 {
-        rgb.push(px[0]);
-        rgb.push(px[1]);
-        rgb.push(px[2]);
+    export_jpeg_marked(src, recipe, quality, None)
+}
+
+/// The finished photo in linear light, with the watermark blended in when there is one.
+fn render_for_export(src: &LinearImage16, recipe: &EditRecipe, mark: Option<&Watermark>) -> (u32, u32, Vec<[f32; 3]>) {
+    let (w, h, mut linear) = render_linear_f32(src, recipe);
+    if let Some(m) = mark {
+        apply_watermark(&mut linear, w, h, m);
     }
+    (w, h, linear)
+}
+
+/// `export_jpeg` with an optional watermark.
+pub fn export_jpeg_marked(
+    src: &LinearImage16,
+    recipe: &EditRecipe,
+    quality: u8,
+    mark: Option<&Watermark>,
+) -> Result<Vec<u8>, EngineError> {
+    let (w, h, linear) = render_for_export(src, recipe, mark);
+    let rgb: Vec<u8> = linear.into_iter().flatten().map(linear_f32_to_srgb_u8).collect();
     let mut out = Vec::new();
     let q = quality.clamp(1, 100);
     let mut encoder = JpegEncoder::new_with_quality(&mut out, q);
@@ -693,7 +708,16 @@ pub fn export_jpeg(
 
 /// Full-resolution 16-bit sRGB TIFF export from the crate.
 pub fn export_tiff16(src: &LinearImage16, recipe: &EditRecipe) -> Result<Vec<u8>, EngineError> {
-    let (w, h, linear) = render_linear_f32(src, recipe);
+    export_tiff16_marked(src, recipe, None)
+}
+
+/// `export_tiff16` with an optional watermark.
+pub fn export_tiff16_marked(
+    src: &LinearImage16,
+    recipe: &EditRecipe,
+    mark: Option<&Watermark>,
+) -> Result<Vec<u8>, EngineError> {
+    let (w, h, linear) = render_for_export(src, recipe, mark);
     let mut srgb16 = Vec::with_capacity(linear.len() * 3);
     for px in linear {
         for c in px {

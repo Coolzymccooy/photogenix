@@ -41,6 +41,8 @@ import { announceValue } from './components/studio/controls';
 import { CURSOR_TOOLS, type CursorToolId } from './components/studio/cursorTools';
 import { TABS, type TabId } from './components/studio/toolCatalog';
 import { loadPixels, readPixel } from './components/studio/pixels';
+import { useExportRecipes } from './hooks/useExportRecipes';
+import { useStyleTools, type LookChange } from './hooks/useStyleTools';
 import { brushRadius, useLayers } from './hooks/useLayers';
 import { foldIntoLayer, viewThroughLayer } from './services/layers/layers';
 import { solveKeystone, type Guide } from './services/controls/keystoneGuides';
@@ -74,6 +76,7 @@ import {
 import { isTauriRuntime, listenMenuAction } from './services/desktopBridge';
 import { appendVariant, createBaseVariant, createDefaultRecipe, findVariantIdForCheckpoint, resolveActiveVariant } from './services/variantManager';
 import {
+  amendRecipe,
   createRecipeHistory,
   loadPersistedRecipe,
   persistRecipe,
@@ -139,6 +142,12 @@ const LOCAL_TOOLS = new Set<ToolType>([
   'enhance', 'clean', 'sharpness', 'watermark', 'smart-crop',
 ]);
 
+
+/** The image the engine develops for a photo: its active variant, or the imported file. */
+function developUrlOf(item: ProjectItem): string {
+  if (!item.variants || item.variants.length === 0) return item.processedUrl || item.originalUrl;
+  return resolveActiveVariant(item.variants, item.activeVariantId, item.originalUrl).url;
+}
 
 /**
  * Concurrency limiter for bulk operations.
@@ -389,6 +398,29 @@ const App: React.FC = () => {
     void persistRecipe(itemId, updated.present).catch(() => {});
   }, []);
 
+  const recipeOf = useCallback((itemId: string): EditRecipe | null => {
+    const item = itemsRef.current.find((i) => i.id === itemId);
+    if (!item) return null;
+    return historiesRef.current[itemId]?.present ?? item.recipe ?? createDefaultRecipe();
+  }, []);
+
+  /** Match look and Personal style: each photo's look is one undo step, however often its amount changes. */
+  const applyLooks = useCallback((changes: readonly LookChange[]) => {
+    const updates = changes.flatMap(({ itemId, base, next }) => {
+      const item = itemsRef.current.find((i) => i.id === itemId);
+      if (!item) return [];
+      const history = historiesRef.current[itemId] || createRecipeHistory(item.recipe || createDefaultRecipe());
+      return [[itemId, amendRecipe(history, base, next)] as const];
+    });
+    const byId = new Map(updates);
+    historiesRef.current = { ...historiesRef.current, ...Object.fromEntries(byId) };
+    setRecipeHistories((prev) => ({ ...prev, ...Object.fromEntries(byId) }));
+    setDraftRecipes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !byId.has(id))));
+    setItems((prev) => prev.map((p) => (byId.has(p.id) ? { ...p, recipe: byId.get(p.id)!.present } : p)));
+    for (const [id, h] of updates) void persistRecipe(id, h.present).catch(() => {});
+  }, []);
+
+  const draftLook = useCallback((itemId: string, next: EditRecipe) => setDraftRecipes((prev) => ({ ...prev, [itemId]: next })), []);
   const updateFacesOf = useCallback(
     (itemId: string, update: (faces: EditRecipe['faces']) => EditRecipe['faces'] | null) =>
       updateRecipeOf(itemId, (latest) => {
@@ -470,9 +502,7 @@ const App: React.FC = () => {
   // Live Rust/WASM engine preview + RGB histogram for the active photo
   const activeBaseUrlForDevelop = useMemo(() => {
     if (!currentItem || currentItem.mediaType !== 'image') return null;
-    const hasVariants = Boolean(currentItem.variants && currentItem.variants.length > 0);
-    if (!hasVariants) return currentItem.processedUrl || currentItem.originalUrl;
-    return resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl).url;
+    return developUrlOf(currentItem);
   }, [currentItem]);
 
   const getRawFileForItem = useCallback(async (item: ProjectItem): Promise<File> => {
@@ -553,6 +583,42 @@ const App: React.FC = () => {
     },
     [activeBaseUrlForDevelop, currentRecipe, getDevelopPreviewSource, updateCurrentRecipe],
   );
+
+  /** A library photo as the engine develops it, for measuring its look. Desktop RAW files are decoded like the preview. */
+  const lookSourceBytes = useCallback(
+    async (item: ProjectItem): Promise<Uint8Array> => {
+      const url = developUrlOf(item);
+      if (isTauriRuntime() && item.isRaw && url === item.originalUrl) {
+        const file = await getRawFileForItem(item);
+        const curve = recipeOf(item.id)?.base_curve ?? 'auto';
+        return (await decodePreviewJpegDesktop(new Uint8Array(await file.arrayBuffer()), 1600, item.fileExtension, curve)).jpegBytes;
+      }
+      return (await urlToPreviewData(url, 1024)).bytes;
+    },
+    [getRawFileForItem, recipeOf],
+  );
+
+  const lookFileBytes = useCallback(async (file: File): Promise<Uint8Array> => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const ext = getFileExtension(file.name);
+    if (!isTauriRuntime() || !NATIVE_PREVIEW_EXTENSIONS.includes(ext)) return bytes;
+    return (await decodePreviewJpegDesktop(bytes, 1600, ext, 'auto')).jpegBytes;
+  }, []);
+
+  const styleTools = useStyleTools({
+    items,
+    selectedIds,
+    currentItem,
+    styles: lib.catalog.styles,
+    onSaveStyle: lib.saveStyle,
+    recipeOf,
+    applyLooks,
+    draftLook,
+    sourceBytes: lookSourceBytes,
+    fileBytes: lookFileBytes,
+    announce: announceValue,
+  });
+  const exportRecipes = useExportRecipes();
 
   const revokeCurrentPreview = useCallback(() => {
     if (lastPreviewUrlRef.current) {
@@ -1638,6 +1704,9 @@ const App: React.FC = () => {
             onExportXmp={() => void handleExportXmp()}
             r3={r3Props}
             generateTools={generateTools}
+            styleTools={styleTools}
+            onDeleteStyle={lib.deleteStyle}
+            exportRecipes={exportRecipes}
             onAutoAdjust={handleAutoAdjust}
             photoUrl={activeBaseUrlForDevelop}
             onUpdateFaces={updateFacesOf}
@@ -1803,6 +1872,7 @@ const App: React.FC = () => {
         sourceUrl={activeBaseUrlForDevelop}
         sourceFilename={currentItem?.fileName ?? (currentItem ? `photo_${currentItem.id.slice(0, 6)}.${currentItem.fileExtension || 'jpg'}` : 'photo.jpg')}
         variantLabel={currentItem?.variants?.find((v) => v.id === currentItem.activeVariantId)?.label || 'V1'}
+        exportRecipes={exportRecipes}
         recipe={currentRecipe}
         xmpPacket={currentItem && (exportMeta.embed || exportMeta.sidecar) ? buildXmpSidecar(toPortable(currentItem), currentRecipe) : undefined}
         writeSidecar={exportMeta.sidecar}

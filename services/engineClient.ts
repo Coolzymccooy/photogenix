@@ -29,6 +29,8 @@ export interface WasmEngineExports {
   pg_export_tiff16: (imgPtr: number, imgLen: number, rcpPtr: number, rcpLen: number) => number;
   /** `quality` 1-100 exports JPEG, 0 exports 16-bit TIFF; the image buffer is a healed body (see `healedBody`). */
   pg_export_healed: (bodyPtr: number, bodyLen: number, rcpPtr: number, rcpLen: number, quality: number) => number;
+  /** Like `pg_export_healed`; the buffer is a marked body (see `markedBody`). */
+  pg_export_marked: (bodyPtr: number, bodyLen: number, rcpPtr: number, rcpLen: number, quality: number) => number;
 }
 
 /** `[image length u32 LE][image][patches]`, the body of a healed export (engine `heal_patch.rs`). */
@@ -37,6 +39,16 @@ export function healedBody(imageBytes: Uint8Array, patchBlob: Uint8Array): Uint8
   new DataView(body.buffer).setUint32(0, imageBytes.length, true);
   body.set(imageBytes, 4);
   body.set(patchBlob, 4 + imageBytes.length);
+  return body;
+}
+
+/** `[image length u32 LE][image][patches length u32 LE][patches][watermark]`, the body of a watermarked export (engine `watermark.rs`). */
+export function markedBody(imageBytes: Uint8Array, patchBlob: Uint8Array, watermark: Uint8Array): Uint8Array {
+  const head = healedBody(imageBytes, new Uint8Array(0));
+  const tail = healedBody(patchBlob, watermark);
+  const body = new Uint8Array(head.length + tail.length);
+  body.set(head, 0);
+  body.set(tail, head.length);
   return body;
 }
 
@@ -166,6 +178,19 @@ export class WasmEngineInstance {
     const q = format === 'tiff16' ? 0 : Math.max(1, Math.min(100, Math.round(quality)));
     return this.runBinaryOp(healedBody(imageBytes, patchBlob), recipe, (ip, il, rp, rl) => this.exports.pg_export_healed(ip, il, rp, rl, q));
   }
+
+  /** Export with a watermark (encoded by `encodeWatermark`) and any healed patches. */
+  exportMarked(
+    imageBytes: Uint8Array,
+    patchBlob: Uint8Array,
+    watermark: Uint8Array,
+    recipe: EditRecipe,
+    format: 'jpeg' | 'tiff16',
+    quality = 92
+  ): Uint8Array {
+    const q = format === 'tiff16' ? 0 : Math.max(1, Math.min(100, Math.round(quality)));
+    return this.runBinaryOp(markedBody(imageBytes, patchBlob, watermark), recipe, (ip, il, rp, rl) => this.exports.pg_export_marked(ip, il, rp, rl, q));
+  }
 }
 
 export async function instantiateWasmEngine(wasmBytes: ArrayBuffer | Uint8Array): Promise<WasmEngineInstance> {
@@ -266,6 +291,25 @@ export async function exportDesktopBinary(
   return new Uint8Array(buf);
 }
 
+/** Desktop export whose body carries more than the photo: healed patches, a watermark, or both. */
+async function exportDesktopBody(
+  command: 'engine_export_healed' | 'engine_export_marked',
+  payload: Uint8Array,
+  recipe: EditRecipe,
+  format: 'jpeg' | 'tiff16',
+  quality: number,
+  fileExtension?: string
+): Promise<Uint8Array> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const { body, headers } = engineRequest(payload, recipe, {
+    'x-photogenix-format': format,
+    'x-photogenix-quality': String(quality),
+  });
+  if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
+  const buf = await invoke<ArrayBuffer>(command, body, { headers });
+  return new Uint8Array(buf);
+}
+
 /** Desktop export with healed blemish patches (raw files included): the engine decodes, blends, then exports. */
 export async function exportDesktopHealed(
   imageBytes: Uint8Array,
@@ -275,14 +319,7 @@ export async function exportDesktopHealed(
   quality = 92,
   fileExtension?: string
 ): Promise<Uint8Array> {
-  const { invoke } = await import('@tauri-apps/api/core');
-  const { body, headers } = engineRequest(healedBody(imageBytes, patchBlob), recipe, {
-    'x-photogenix-format': format,
-    'x-photogenix-quality': String(quality),
-  });
-  if (fileExtension) headers['x-photogenix-ext'] = fileExtension;
-  const buf = await invoke<ArrayBuffer>('engine_export_healed', body, { headers });
-  return new Uint8Array(buf);
+  return exportDesktopBody('engine_export_healed', healedBody(imageBytes, patchBlob), recipe, format, quality, fileExtension);
 }
 
 /** The photo as the engine decodes it for export (full size, no edits), as a high-quality JPEG. Desktop only. */
@@ -425,12 +462,30 @@ export async function computeHistogramUnified(
   return wasm.computeHistogram(imageBytes, recipe);
 }
 
+async function exportWithMark(
+  imageBytes: Uint8Array,
+  patches: Uint8Array,
+  watermark: Uint8Array,
+  recipe: EditRecipe,
+  format: 'jpeg' | 'tiff16',
+  quality: number,
+  fileExtension?: string
+): Promise<Uint8Array> {
+  if (typeof window !== 'undefined' && isTauriRuntime()) {
+    return exportDesktopBody('engine_export_marked', markedBody(imageBytes, patches, watermark), recipe, format, quality, fileExtension);
+  }
+  const wasm = await getWebWasmEngine();
+  return wasm.exportMarked(imageBytes, patches, watermark, recipe, format, quality);
+}
+
 export async function exportImageUnified(
   imageBytes: Uint8Array,
   recipe: EditRecipe,
   format: 'jpeg' | 'tiff16',
   quality = 92,
-  fileExtension?: string
+  fileExtension?: string,
+  /** Encoded by `watermarkBytes`; blended in by the engine at the export's own size. */
+  watermark?: Uint8Array
 ): Promise<Uint8Array> {
   // Blemish and dust spots: LaMa fills them in the page on a full-size neutral render (the engine's own decode on desktop, so
   // raw files work), and only the healed patches go to the engine, which blends them into its 16-bit decode.
@@ -440,9 +495,13 @@ export async function exportImageUnified(
     const { healPatchesFor } = await import('./retouch/heal');
     const neutral = desktop ? await renderNeutralFullDesktop(imageBytes, fileExtension) : imageBytes;
     const patches = await healPatchesFor(neutral, recipe);
+    if (watermark) return exportWithMark(imageBytes, patches, watermark, recipe, format, quality, fileExtension);
     if (desktop) return exportDesktopHealed(imageBytes, patches, recipe, format, quality, fileExtension);
     const wasm = await getWebWasmEngine();
     return wasm.exportHealed(imageBytes, patches, recipe, format, quality);
+  }
+  if (watermark) {
+    return exportWithMark(imageBytes, new Uint8Array(0), watermark, recipe, format, quality, fileExtension);
   }
   if (desktop) {
     return exportDesktopBinary(imageBytes, recipe, format, quality, fileExtension);

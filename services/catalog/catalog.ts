@@ -5,17 +5,20 @@
 import type { ProjectItem } from '../../types';
 import type { Collection, DescriptiveMetadata, PortableMetadata, Project } from './types';
 import { matchesFilter, type BrowserFilter } from '../library';
+import { sanitizeStyles, type PersonalStyle } from '../style/personalStyle';
 
 export interface CatalogState {
   readonly projects: readonly Project[];
   readonly activeProjectId: string;
   readonly collections: readonly Collection[];
+  /** Looks learned from the photographer's own edits (Style › Personal style). */
+  readonly styles: readonly PersonalStyle[];
 }
 
 export const DEFAULT_PROJECT_ID = 'default';
 
 export function defaultCatalog(now = Date.now()): CatalogState {
-  return { projects: [{ id: DEFAULT_PROJECT_ID, name: 'My photos', createdAt: now }], activeProjectId: DEFAULT_PROJECT_ID, collections: [] };
+  return { projects: [{ id: DEFAULT_PROJECT_ID, name: 'My photos', createdAt: now }], activeProjectId: DEFAULT_PROJECT_ID, collections: [], styles: [] };
 }
 
 const newId = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2));
@@ -84,6 +87,16 @@ export function removeCollection(c: CatalogState, id: string): CatalogState {
 export function inCollection(item: ProjectItem, col: Collection): boolean {
   if (col.kind === 'album') return (col.itemIds ?? []).includes(item.id);
   return col.filter ? matchesFilter(item, col.filter) : true;
+}
+
+/* ---------- personal styles ---------- */
+
+export function addStyle(c: CatalogState, style: PersonalStyle): CatalogState {
+  return { ...c, styles: [...c.styles, style] };
+}
+
+export function removeStyle(c: CatalogState, id: string): CatalogState {
+  return { ...c, styles: c.styles.filter((s) => s.id !== id) };
 }
 
 /* ---------- keywords and metadata ---------- */
@@ -171,7 +184,12 @@ export function loadCatalog(): CatalogState {
     const parsed = JSON.parse(raw) as Partial<CatalogState>;
     if (!Array.isArray(parsed.projects) || parsed.projects.length === 0) return defaultCatalog();
     const active = parsed.projects.some((p) => p.id === parsed.activeProjectId) ? (parsed.activeProjectId as string) : parsed.projects[0].id;
-    return { projects: parsed.projects, activeProjectId: active, collections: Array.isArray(parsed.collections) ? parsed.collections : [] };
+    return {
+      projects: parsed.projects,
+      activeProjectId: active,
+      collections: Array.isArray(parsed.collections) ? parsed.collections : [],
+      styles: sanitizeStyles(parsed.styles),
+    };
   } catch {
     return defaultCatalog();
   }
