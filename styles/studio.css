@@ -98,7 +98,7 @@
 .pg-chip-btn:hover:not(:disabled) { background: var(--pg-elevated); border-color: var(--pg-hairline-strong); }
 .pg-chip-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .pg-chip-btn.is-active { border-color: var(--pg-accent-line); color: var(--pg-accent-line); }
-.pg-chip-btn.is-primary { background: var(--pg-accent); border-color: var(--pg-accent); color: var(--pg-text); }
+.pg-chip-btn.is-primary { background: var(--pg-accent); border-color: var(--pg-accent); color: var(--pg-on-accent); }
 .pg-chip-btn.is-primary:hover:not(:disabled) { background: var(--pg-accent-hover); }
 .pg-segmented { display: inline-flex; gap: 1px; border-radius: 2px; background: var(--pg-sunken); }
 .pg-segmented button { height: 24px; min-width: 24px; padding: 0 6px; font-size: var(--pg-fs-xs); color: var(--pg-text-2); border-radius: 2px; }

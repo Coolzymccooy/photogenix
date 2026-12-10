@@ -146,7 +146,7 @@ test('style and watermark tools have no serious accessibility problems', async (
   await importPhotos(page);
   const serious = async () =>
     // The primary button's own contrast predates these tools and is tracked separately.
-    (await new AxeBuilder({ page }).include('.pg-panel').exclude('.pg-chip-btn.is-primary').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations
+    (await new AxeBuilder({ page }).include('.pg-panel').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations
       .filter((v) => v.impact === 'serious' || v.impact === 'critical')
       .map((v) => `${v.id}: ${v.nodes[0]?.html}`);
   await openTool(page);

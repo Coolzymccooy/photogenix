@@ -56,6 +56,7 @@ as harsh beside it. Tool names are regular weight (400) and panel titles medium 
 | `--pg-text-3` | `#9E9E9E` | EXIF metadata, secondary counts, hints (still AA on all surfaces) |
 | `--pg-accent` | `#146E78` | Primary filled action (Export, Apply, Run), active toggle track |
 | `--pg-accent-hover` | `#1A818C` | Hover on `--pg-accent` |
+| `--pg-on-accent` | `#FFFFFF` | Text on `--pg-accent` and its hover (`--pg-text` is too dim there: 3.93:1) |
 | `--pg-accent-line` | `#4EB8C4` | Selection outline, `:focus-visible` ring, active slider fill, active module underline |
 | `--pg-accent-tint` | `#1D3B40` | Selected row/layer fill (low saturation to avoid colour cast) |
 | `--pg-ok` | `#5CC97B` | Likeness verified, sharp focus, best pick, synced |

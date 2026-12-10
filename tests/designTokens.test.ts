@@ -18,6 +18,25 @@ describe('Design tokens and Release 0 UI hygiene', () => {
     expect(tokens).not.toContain('#6366f1');
   });
 
+  it('keeps text on the teal buttons readable (WCAG AA), at rest and on hover', () => {
+    const tokens = fs.readFileSync(path.join(root, 'styles/tokens.css'), 'utf8');
+    const css = fs.readFileSync(path.join(root, 'styles/studio.css'), 'utf8');
+    const hex = (name: string) => new RegExp(`--${name}: (#[0-9A-Fa-f]{6});`).exec(tokens)![1];
+    const textToken = /\.pg-chip-btn\.is-primary \{[^}]*[; ]color: var\(--([a-z0-9-]+)\)/.exec(css)![1];
+    const luminance = (h: string) =>
+      [1, 3, 5]
+        .map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+        .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const contrast = (a: string, b: string) => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    for (const surface of ['pg-accent', 'pg-accent-hover']) {
+      expect(contrast(hex(textToken), hex(surface)), surface).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('removes CDN Tailwind and Indigo accent from index.html and Button.tsx', () => {
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
     const button = fs.readFileSync(path.join(root, 'components/ui/Button.tsx'), 'utf8');
