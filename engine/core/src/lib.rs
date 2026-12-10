@@ -5,16 +5,18 @@ pub mod image_buf;
 pub mod local_ai;
 pub mod recipe;
 pub mod retouch;
+pub mod watermark;
 
 pub use color::{apply_recipe_linear_rgb, linear_to_srgb, srgb_to_linear, white_balance_gains};
 pub use image_buf::{
     compute_histogram, decode_image_bytes, decode_image_bytes_for_preview, downscale_linear16,
-    export_jpeg, export_tiff16, histogram_from_rgba, render_linear16, render_rgba8,
+    export_jpeg, export_jpeg_marked, export_tiff16, export_tiff16_marked, histogram_from_rgba, render_linear16, render_rgba8,
     render_rgba8_and_histogram, render_rgba8_with_dims, EngineError, LinearImage16,
 };
 pub use local_ai::{LocalAiBackend, LocalAiCapability, LocalAiStatus, NoopLocalAiBackend};
 pub use colour_tools::ColourTools;
 pub use heal_patch::{apply_heal_patches, encode_heal_patches, parse_heal_patches, split_healed_body, HealPatch};
+pub use watermark::{parse_watermark, split_export_body, Watermark};
 pub use recipe::{
     EditRecipe, ExportFormat, FaceRetouch, HistogramData, ImageInfo, HSL_BANDS, MAX_CURVE_POINTS, MAX_BLEMISH_SPOTS, MAX_FACES,
     MAX_REGION_POINTS, RECIPE_SCHEMA_VERSION,
