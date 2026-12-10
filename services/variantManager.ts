@@ -51,6 +51,7 @@ export function createDefaultRecipe(): EditRecipe {
     ...neutralColourTools(),
     faces: [],
     ...neutralRefineTools(),
+    layers: [],
   };
 }
 

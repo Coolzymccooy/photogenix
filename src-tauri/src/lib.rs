@@ -4,7 +4,7 @@ mod midi;
 use photogenix_engine::{
     apply_heal_patches, parse_heal_patches, split_healed_body,
     compute_histogram, decode_image_bytes, decode_image_bytes_for_preview, downscale_linear16,
-    export_jpeg, export_tiff16, render_rgba8, render_rgba8_and_histogram, render_rgba8_with_dims,
+    export_jpeg, export_tiff16, layer_mask_alpha, render_rgba8, render_rgba8_and_histogram, render_rgba8_with_dims,
     EditRecipe, HistogramData, LinearImage16, LocalAiBackend, LocalAiStatus, NoopLocalAiBackend,
 };
 use serde::Serialize;
@@ -134,16 +134,27 @@ fn parse_binary_engine_request<'a>(req: &'a Request<'_>) -> Result<(&'a [u8], Ed
             return Err("Pixel/image payloads must cross IPC as raw binary, never JSON".to_string())
         }
     };
-    let recipe_header = req
-        .headers()
-        .get("x-photogenix-recipe")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let recipe = if recipe_header.trim().is_empty() {
-        EditRecipe::default()
-    } else {
-        serde_json::from_str::<EditRecipe>(recipe_header)
-            .map_err(|e| format!("Invalid recipe header JSON: {e}"))?
+    split_engine_request(bytes, header_str(req, "x-photogenix-recipe"), header_str(req, "x-photogenix-recipe-bytes"))
+}
+
+/// A short recipe comes in the header. One with masks can be large, and headers have size limits, so the page then
+/// sends it as the first `x-photogenix-recipe-bytes` bytes of the body instead.
+fn split_engine_request<'a>(
+    body: &'a [u8],
+    recipe_header: Option<&str>,
+    recipe_bytes: Option<&str>,
+) -> Result<(&'a [u8], EditRecipe), String> {
+    let (bytes, recipe) = match recipe_bytes {
+        Some(n) => {
+            let n: usize = n.parse().map_err(|_| "Invalid recipe length".to_string())?;
+            let (json, image) = body.split_at_checked(n).ok_or("Recipe is longer than the request")?;
+            let recipe = serde_json::from_slice(json).map_err(|e| format!("Invalid recipe JSON: {e}"))?;
+            (image, recipe)
+        }
+        None => match recipe_header.map(str::trim).unwrap_or("") {
+            "" => (body, EditRecipe::default()),
+            json => (body, serde_json::from_str(json).map_err(|e| format!("Invalid recipe header JSON: {e}"))?),
+        },
     };
     Ok((bytes, recipe))
 }
@@ -379,6 +390,21 @@ fn engine_render_preview_framed(req: Request<'_>) -> Result<Response, String> {
     framed.extend_from_slice(&w.to_le_bytes());
     framed.extend_from_slice(&h.to_le_bytes());
     framed.extend_from_slice(&rgba);
+    Ok(Response::new(framed))
+}
+
+/// Binary IPC: the mask of one adjustment layer (`x-photogenix-layer`), as `[w:u32 LE, h:u32 LE, ...one byte per pixel]`.
+#[tauri::command]
+fn engine_layer_mask(req: Request<'_>, cache: tauri::State<'_, PreviewCacheState>) -> Result<Response, String> {
+    let (bytes, recipe) = parse_binary_engine_request(&req)?;
+    let ext = header_str(&req, "x-photogenix-ext");
+    let layer = header_str(&req, "x-photogenix-layer").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let img = decode_cached_preview(&cache, bytes, ext, header_max_edge(&req, 1280))?;
+    let (w, h, alpha) = layer_mask_alpha(&img, &recipe, layer).ok_or("No such layer")?;
+    let mut framed = Vec::with_capacity(8 + alpha.len());
+    framed.extend_from_slice(&w.to_le_bytes());
+    framed.extend_from_slice(&h.to_le_bytes());
+    framed.extend_from_slice(&alpha);
     Ok(Response::new(framed))
 }
 
@@ -650,6 +676,7 @@ pub fn run() {
             engine_render_preview_rgba,
             engine_render_preview_framed,
             engine_compute_histogram,
+            engine_layer_mask,
             engine_export_jpeg,
             engine_export_tiff16,
             engine_export_healed,
@@ -683,6 +710,18 @@ mod tests {
         assert_eq!(info.runtime, "tauri-v2");
         assert!(!info.version.is_empty());
         assert!(!info.platform.is_empty());
+    }
+
+    #[test]
+    fn a_recipe_travels_in_the_header_or_ahead_of_the_image() {
+        let (image, recipe) = split_engine_request(b"IMG", Some(r#"{"exposure_ev":1.5}"#), None).unwrap();
+        assert_eq!((image, recipe.exposure_ev), (&b"IMG"[..], 1.5));
+        let json = r#"{"layers":[{"name":"Été"}]}"#;
+        let body = [json.as_bytes(), b"IMG"].concat();
+        let (image, recipe) = split_engine_request(&body, None, Some(&json.len().to_string())).unwrap();
+        assert_eq!((image, recipe.layers[0].name.as_str()), (&b"IMG"[..], "Été"));
+        assert!(split_engine_request(b"IMG", None, Some("99")).is_err());
+        assert_eq!(split_engine_request(b"IMG", None, None).unwrap().1, EditRecipe::default());
     }
 
     #[test]

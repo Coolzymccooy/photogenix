@@ -8,6 +8,7 @@ import type { EditRecipe } from './generated/EditRecipe';
 import type { FaceRetouch } from './generated/FaceRetouch';
 import { DUST_MAX_RADIUS, DUST_MAX_SPOTS } from './retouch/dust';
 import { neutralRefineTools } from './variantManager';
+import { sanitizeLayers } from './layers/layers';
 
 export const MAX_PREVIEW_CHANNEL_DELTA = 1; // <= 1 LSB out of 255
 
@@ -145,6 +146,7 @@ export function sanitizeRecipe(recipe: Partial<EditRecipe>): EditRecipe {
     ...sanitizeColourTools(recipe),
     faces: sanitizeFaces(recipe.faces),
     ...sanitizeRefineTools(recipe),
+    layers: sanitizeLayers(recipe.layers),
   };
 }
 

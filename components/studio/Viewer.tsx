@@ -66,6 +66,8 @@ interface ViewerProps {
   onCrop: (rect: CropRect) => void;
   /** Angle in degrees of a line the user drew, clockwise from horizontal or vertical (whichever is nearer). */
   onStraighten: (lineAngleDeg: number) => void;
+  /** Drawn over the photo (mask tools), given where the photo is on the stage. */
+  renderOver?: (box: { left: number; top: number; width: number; height: number }) => React.ReactNode;
   busyText: string | null;
   footer: readonly string[];
   empty: React.ReactNode;
@@ -397,6 +399,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(p, r
                 ))}
               </div>
             )}
+            {p.renderOver?.({ left: sideBySide ? boxW + left : left, top, width: dispW, height: dispH })}
           </>
         )}
         {gestureShape?.kind === 'crop' && (

@@ -139,6 +139,8 @@ export function applyPresetToRecipe(base: EditRecipe, preset: DevelopPreset): Ed
     fringe_green_to: base.fringe_green_to,
     moire: base.moire,
     moire_size: base.moire_size,
+    // So do the masks of its layers.
+    layers: base.layers,
     ...preset.patch,
   });
 }

@@ -356,6 +356,9 @@ pub struct EditRecipe {
     pub moire: f32,
     #[serde(default = "default_moire_size")]
     pub moire_size: f32,
+    // --- Local adjustments: layers in the order they apply (see `layers`) ---
+    #[serde(default)]
+    pub layers: Vec<crate::layers::AdjustmentLayer>,
 }
 
 impl Default for EditRecipe {
@@ -424,6 +427,7 @@ impl Default for EditRecipe {
             fringe_green_to: FRINGE_GREEN[1],
             moire: 0.0,
             moire_size: MOIRE_SIZE,
+            layers: Vec::new(),
         }
     }
 }
@@ -560,6 +564,7 @@ impl EditRecipe {
             fringe_green_to: wrap_hue(self.fringe_green_to),
             moire: clamp_finite(self.moire, 0.0, 100.0, 0.0),
             moire_size: clamp_finite(self.moire_size, 0.0, 100.0, MOIRE_SIZE),
+            layers: crate::layers::sanitize_layers(&self.layers),
         }
     }
 
