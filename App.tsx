@@ -456,16 +456,50 @@ const App: React.FC = () => {
     return resolveActiveVariant(currentItem.variants, currentItem.activeVariantId, currentItem.originalUrl).url;
   }, [currentItem]);
 
+  const getRawFileForItem = useCallback(async (item: ProjectItem): Promise<File> => {
+    const cached = rawFileByIdRef.current.get(item.id);
+    if (cached) return cached;
+
+    // Fallback: fetch from the object URL or IndexedDB blob
+    const blob = await StorageService.getBlob(item.id, 'orig');
+    if (blob) {
+      const ext = item.fileExtension || "dng";
+      return new File([blob], `upload.${ext}`, { type: blob.type || "application/octet-stream" });
+    }
+
+    const resp = await fetch(item.originalUrl);
+    const fetchedBlob = await resp.blob();
+    const ext = item.fileExtension || "dng";
+    return new File([fetchedBlob], `upload.${ext}`, { type: fetchedBlob.type || "application/octet-stream" });
+  }, []);
+
+  const nativeRawPreview = isTauriRuntime() && currentItem?.isRaw && activeBaseUrlForDevelop === currentItem.originalUrl
+    ? currentItem
+    : null;
+
+  const getDevelopPreviewSource = useCallback(async (url: string, baseCurve: EditRecipe['base_curve']) => {
+    const key = nativeRawPreview ? `${url}#base-${baseCurve}` : url;
+    const cached = previewBytesCacheRef.current.get(key);
+    if (cached) return cached;
+
+    let source: PreviewSourceData;
+    if (nativeRawPreview) {
+      const file = await getRawFileForItem(nativeRawPreview);
+      const decoded = await decodePreviewJpegDesktop(new Uint8Array(await file.arrayBuffer()), 1600, nativeRawPreview.fileExtension, baseCurve);
+      source = { bytes: decoded.jpegBytes, width: decoded.width, height: decoded.height };
+    } else {
+      source = await urlToPreviewData(url, 1024);
+    }
+    previewBytesCacheRef.current.set(key, source);
+    return source;
+  }, [getRawFileForItem, nativeRawPreview]);
+
   /** Auto adjust: measure the preview with the chosen parts reset, then apply what the histogram calls for. */
   const handleAutoAdjust = useCallback(
     async (parts: readonly AutoPart[]) => {
       if (!activeBaseUrlForDevelop) return;
       try {
-        let cached = previewBytesCacheRef.current.get(activeBaseUrlForDevelop);
-        if (!cached) {
-          cached = await urlToPreviewData(activeBaseUrlForDevelop, 1024);
-          previewBytesCacheRef.current.set(activeBaseUrlForDevelop, cached);
-        }
+        const cached = await getDevelopPreviewSource(activeBaseUrlForDevelop, currentRecipe.base_curve);
         const measured = await renderPreviewAndHistogramUnified(cached.bytes, autoBaseRecipe(currentRecipe, parts));
         updateCurrentRecipe({ ...currentRecipe, ...autoAdjust(measured.histogram, parts) }, true);
         announceValue('Auto adjust', 'applied');
@@ -474,7 +508,7 @@ const App: React.FC = () => {
         announceValue('Auto adjust', 'failed');
       }
     },
-    [activeBaseUrlForDevelop, currentRecipe, updateCurrentRecipe],
+    [activeBaseUrlForDevelop, currentRecipe, getDevelopPreviewSource, updateCurrentRecipe],
   );
 
   const revokeCurrentPreview = useCallback(() => {
@@ -513,11 +547,7 @@ const App: React.FC = () => {
     const timer = window.setTimeout(async () => {
       const t0 = performance.now();
       try {
-        let cached = previewBytesCacheRef.current.get(activeBaseUrlForDevelop);
-        if (!cached) {
-          cached = await urlToPreviewData(activeBaseUrlForDevelop, 1024);
-          previewBytesCacheRef.current.set(activeBaseUrlForDevelop, cached);
-        }
+        const cached = await getDevelopPreviewSource(activeBaseUrlForDevelop, currentRecipe.base_curve);
         if (renderSeqRef.current !== seq) return;
         if (cached.width > 0 && cached.height > 0) {
           setSourceAspect(cached.width / cached.height);
@@ -556,7 +586,7 @@ const App: React.FC = () => {
     }, 16);
 
     return () => window.clearTimeout(timer);
-  }, [activeBaseUrlForDevelop, currentRecipe, showExposureWarning, viewState, revokeCurrentPreview]);
+  }, [activeBaseUrlForDevelop, currentRecipe, getDevelopPreviewSource, showExposureWarning, viewState, revokeCurrentPreview]);
 
   const handleSelect = useCallback((id: string, isMulti: boolean) => {
     if (isMulti) {
@@ -564,23 +594,6 @@ const App: React.FC = () => {
     } else {
       setSelectedIds([id]);
     }
-  }, []);
-
-  const getRawFileForItem = useCallback(async (item: ProjectItem): Promise<File> => {
-    const cached = rawFileByIdRef.current.get(item.id);
-    if (cached) return cached;
-
-    // Fallback: fetch from the object URL or IndexedDB blob
-    const blob = await StorageService.getBlob(item.id, 'orig');
-    if (blob) {
-      const ext = item.fileExtension || "dng";
-      return new File([blob], `upload.${ext}`, { type: blob.type || "application/octet-stream" });
-    }
-
-    const resp = await fetch(item.originalUrl);
-    const fetchedBlob = await resp.blob();
-    const ext = item.fileExtension || "dng";
-    return new File([fetchedBlob], `upload.${ext}`, { type: fetchedBlob.type || "application/octet-stream" });
   }, []);
 
   const decodeNativeRawItems = useCallback(async (rawItems: ProjectItem[]) => {
@@ -602,7 +615,7 @@ const App: React.FC = () => {
           const previewBlob = new Blob([decoded.jpegBytes], { type: 'image/jpeg' });
           const previewUrl = URL.createObjectURL(previewBlob);
 
-          previewBytesCacheRef.current.set(previewUrl, {
+          previewBytesCacheRef.current.set(rawItem.isRaw ? `${previewUrl}#base-linear` : previewUrl, {
             bytes: decoded.jpegBytes,
             width: decoded.width,
             height: decoded.height,
@@ -1434,6 +1447,8 @@ const App: React.FC = () => {
     const removed = items.find((i) => i.id === id);
     if (removed) {
       previewBytesCacheRef.current.delete(removed.originalUrl);
+      previewBytesCacheRef.current.delete(`${removed.originalUrl}#base-auto`);
+      previewBytesCacheRef.current.delete(`${removed.originalUrl}#base-linear`);
       if (removed.processedUrl) previewBytesCacheRef.current.delete(removed.processedUrl);
       removed.variants?.forEach((v) => previewBytesCacheRef.current.delete(v.url));
     }

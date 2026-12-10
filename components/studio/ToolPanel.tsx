@@ -20,7 +20,7 @@ import type { ProjectItem } from '../../types';
 import { TABS, toolsForTab, type TabId, type ToolDef } from './toolCatalog';
 import { Tool } from './Tool';
 import { SliderRow } from './controls';
-import { CopyApplyBody, CropBody, HistogramBody, PresetsBody, RotationButtons } from './toolBodies';
+import { BaseCurveBody, CopyApplyBody, CropBody, HistogramBody, PresetsBody, RotationButtons } from './toolBodies';
 import { CollectionsBody, FiltersBody, KeywordsBody, MetadataBody, ProjectsBody } from './libraryTools';
 import { AutoBody, BlackWhiteBody, ColourEditorBody, CurveBody } from './colourBodies';
 import { FACE_SLIDERS, FaceSlidersBody, FacesBody, type FaceTarget } from './retouchBodies';
@@ -195,6 +195,8 @@ export const ToolPanel: React.FC<ToolPanelProps> = (props) => {
         );
       case 'histogram':
         return <HistogramBody histogram={props.histogram} captureInfo={props.captureInfo} />;
+      case 'base-curve':
+        return <BaseCurveBody recipe={recipe} onChange={(r) => onChangeRecipe(r, true)} />;
       case 'presets':
         return <PresetsBody recipe={recipe} onApply={(r) => onChangeRecipe(r, true)} />;
       case 'copy-apply':

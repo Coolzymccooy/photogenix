@@ -20,6 +20,7 @@ export type ToolKind =
   | 'sliders'
   | 'histogram'
   | 'presets'
+  | 'base-curve'
   | 'copy-apply'
   | 'crop'
   | 'rotation'
@@ -124,7 +125,7 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   // Style
   { id: 'style.presets', tab: 'style', label: 'Styles and presets', kind: 'presets', openByDefault: true },
   { id: 'style.copy-apply', tab: 'style', label: 'Copy and apply', kind: 'copy-apply', openByDefault: true },
-  planned('style', 'base', 'Base characteristics', 5),
+  { id: 'style.base', tab: 'style', label: 'Base characteristics', kind: 'base-curve' },
   planned('style', 'match-look', 'Match look', 4),
   planned('style', 'personal-style', 'Personal style', 4),
 

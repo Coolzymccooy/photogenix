@@ -113,6 +113,7 @@ export function sanitizeRecipe(recipe: Partial<EditRecipe>): EditRecipe {
   const steps = Number.isFinite(rawSteps) ? Math.trunc(rawSteps) : 0;
   return {
     schema_version: 4,
+    base_curve: recipe.base_curve === 'auto' ? 'auto' : 'linear',
     exposure_ev: clampFinite(recipe.exposure_ev ?? 0, -5, 5, 0),
     contrast: clampFinite(recipe.contrast ?? 0, -100, 100, 0),
     temperature_k: clampFinite(recipe.temperature_k ?? 5500, 2000, 12000, 5500),

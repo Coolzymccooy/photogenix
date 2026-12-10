@@ -21,6 +21,7 @@ export interface ImageVariant {
 export function createDefaultRecipe(): EditRecipe {
   return {
     schema_version: 4,
+    base_curve: 'auto',
     exposure_ev: 0,
     contrast: 0,
     temperature_k: 5500,
