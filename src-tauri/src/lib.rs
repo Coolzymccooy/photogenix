@@ -566,6 +566,9 @@ fn spawn_packaged_backend(resource_dir: Option<PathBuf>) -> Result<Option<Child>
     cmd.arg(&server_entry)
         .current_dir(&server_dir)
         .env("PORT", "5051")
+        // Loopback only, so the AI sign-in gate can stay off for the desktop app's own server.
+        .env("HOST", "127.0.0.1")
+        .env("AI_REQUIRE_SIGNIN", "false")
         .env("NODE_ENV", "production")
         .env(
             "CORS_ORIGIN",

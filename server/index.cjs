@@ -24,6 +24,7 @@ const { GoogleGenAI, Type } = require("@google/genai");
 const { createModelPicker } = require("./geminiModels.cjs");
 const createLocalRouter = require("./local.routes.cjs");
 const createRawRouter = require("./raw.routes.cjs");
+const { createAiGate } = require("./aiGate.cjs");
 
 const ASPECT_RATIO_MAP = {
   "1:1": "1:1",
@@ -188,6 +189,11 @@ function createApp(options = {}) {
 
   app.use("/api", rateLimit);
   app.use("/api/ai", requireApiKey);
+  // Gemini calls need a signed-in account within its daily allowance (server/aiGate.cjs).
+  const aiGate = createAiGate({ env, verifyIdToken: options.verifyIdToken, now: options.now, log });
+  if (!aiGate.enabled) log.info("AI sign-in gate is off (AI_REQUIRE_SIGNIN=false)");
+  app.use("/api/ai", aiGate.middleware);
+  app.use("/api/raw/develop", aiGate.middleware);
   app.use("/api/local", requireApiKey);
   app.use("/api/raw", requireApiKey);
 
@@ -448,8 +454,10 @@ OUTPUT the enhanced image. IMAGE ONLY.`;
 function startServer(port = Number(process.env.PORT || 5051)) {
   console.log("GEMINI_API_KEY loaded?", !!process.env.GEMINI_API_KEY);
   const app = createApp();
-  return app.listen(port, "0.0.0.0", () => {
-    console.log(`[photogenix-backend] listening on http://localhost:${port}`);
+  // The desktop app sets HOST=127.0.0.1 so its own server is reachable only from the same computer.
+  const host = String(process.env.HOST || "").trim() || "0.0.0.0";
+  return app.listen(port, host, () => {
+    console.log(`[photogenix-backend] listening on http://${host}:${port}`);
   });
 }
 

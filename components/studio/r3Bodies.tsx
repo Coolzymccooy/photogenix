@@ -2,6 +2,7 @@
  * Tool bodies that need App state: import extras, hot folder, grid, navigator, export metadata (Release 3) and
  * describing photos for plain-language search (Release 4).
  */
+import { aiErrorDetail, aiErrorText } from '../../services/authErrors';
 import React from 'react';
 import { BookOpen, FolderInput, ImagePlus, Info, Video } from 'lucide-react';
 import { Segmented } from './controls';
@@ -208,9 +209,9 @@ export const SmartSearchBody: React.FC<{ p: R3Props }> = ({ p }) => {
         <p
           className="pg-caption text-pg-danger-text"
           role="alert"
-          title={d.error === 'AI_QUOTA_EXCEEDED' ? 'The Gemini key has no quota left. Try later, or add billing in Google AI Studio.' : d.error}
+          title={aiErrorDetail(d.error) ?? d.error}
         >
-          {d.error === 'AI_QUOTA_EXCEEDED' ? 'Gemini quota used up' : 'Describe failed'}
+          {aiErrorText(d.error) ?? 'Describe failed'}
         </p>
       )}
     </div>

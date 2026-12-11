@@ -37,6 +37,7 @@
       "../server/index.cjs": "server/index.cjs",
       "../server/index.js": "server/index.js",
       "../server/aiModels.cjs": "server/aiModels.cjs",
+      "../server/aiGate.cjs": "server/aiGate.cjs",
       "../server/geminiModels.cjs": "server/geminiModels.cjs",
       "../server/local.routes.cjs": "server/local.routes.cjs",
       "../server/raw.routes.cjs": "server/raw.routes.cjs",

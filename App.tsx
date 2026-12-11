@@ -100,7 +100,7 @@ import { healOrOriginal } from './services/retouch/heal';
 import type { EditRecipe } from './services/generated/EditRecipe';
 import type { HistogramData } from './services/generated/HistogramData';
 
-import { AuthService, UserProfile } from './services/authService';
+import { AuthService, SIGN_IN_EVENT, UserProfile } from './services/authService';
 import { StorageService } from './services/storageService';
 import { Analytics } from './services/analyticsService';
 import { PackageOpen } from 'lucide-react';
@@ -185,8 +185,15 @@ async function runWithLimit<T, R>(
 
 const App: React.FC = () => {
   const [viewState, setViewState] = useState<ViewState>('app');
-  const [user, setUser] = useState<UserProfile | null>(AuthService.getCurrentUser());
+  const [user, setUser] = useState<UserProfile | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  useEffect(() => AuthService.subscribe(setUser), []);
+  // An AI call that needs an account opens sign-in (services/geminiService.ts fires the event).
+  useEffect(() => {
+    const open = () => setIsAuthModalOpen(true);
+    window.addEventListener(SIGN_IN_EVENT, open);
+    return () => window.removeEventListener(SIGN_IN_EVENT, open);
+  }, []);
   const [items, setItems] = useState<ProjectItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const lib = useLibraryState({ items, setItems, selectedIds });
@@ -1675,6 +1682,7 @@ const App: React.FC = () => {
         {isAuthModalOpen && (
           <AuthModal
             isOpen={isAuthModalOpen}
+            user={user}
             onClose={() => setIsAuthModalOpen(false)}
             onSuccess={(u) => {
               setUser(u);
@@ -1718,6 +1726,8 @@ const App: React.FC = () => {
           onTogglePrompt={() => setIsPromptBarOpen((v) => !v)}
           onSurfaces={() => setIsSurfacesOpen(true)}
           onHelp={() => setIsHelpOpen((v) => !v)}
+          signedIn={Boolean(user)}
+          onAccount={() => setIsAuthModalOpen(true)}
         />
       )}
       <div className="pg-shell-body">
@@ -1865,6 +1875,15 @@ const App: React.FC = () => {
             onClose={() => setIsPromptBarOpen(false)}
           />
           <HelpCorner isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            user={user}
+            onClose={() => setIsAuthModalOpen(false)}
+            onSuccess={(u) => {
+              setUser(u);
+              setIsAuthModalOpen(false);
+            }}
+          />
         </main>
         {showBrowser && !focusView && (
           <Browser

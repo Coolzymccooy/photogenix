@@ -1,109 +1,113 @@
 /**
- * AUTHENTICATION SERVICE
- * Uses Web Crypto API for proper password hashing (SHA-256 + random salt).
- * Stores user data in LocalStorage with salted hashes — never plaintext passwords.
+ * Accounts, through Firebase Authentication (project photogenix-91b96). AI on the hosted server needs a signed-in
+ * account with a confirmed email; everything else in the studio works without one.
+ * Firebase is loaded only when an account is first needed.
  */
-
+import type { User } from 'firebase/auth';
 import { Analytics } from './analyticsService';
-
-const STORAGE_KEY_USERS = 'photogenix_users';
-const STORAGE_KEY_CURRENT_USER = 'photogenix_current_session';
 
 export interface UserProfile {
   id: string;
   email: string;
-  passwordHash: string;
-  salt: string;
   name: string;
-  signUpDate: string;
-  plan: 'free' | 'pro';
+  emailVerified: boolean;
+  /** 'password' or 'google.com' */
+  provider: string;
 }
 
-/** Generate a cryptographically random salt */
-function generateSalt(): string {
-  const array = new Uint8Array(16);
-  crypto.getRandomValues(array);
-  return Array.from(array, b => b.toString(16).padStart(2, '0')).join('');
-}
+/** Fired on window when an AI call needs the person to sign in or confirm their email; detail is the error code. */
+export const SIGN_IN_EVENT = 'photogenix:sign-in';
+export const MIN_PASSWORD_LENGTH = 8;
 
-/** Hash password with salt using SHA-256 */
-async function hashPassword(password: string, salt: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(salt + password);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-}
+const loadFirebase = () => import('./firebase');
+const loadAuthSdk = () => import('firebase/auth');
+const load = () => Promise.all([loadFirebase(), loadAuthSdk()]);
 
-function getUsers(): UserProfile[] {
-  return JSON.parse(localStorage.getItem(STORAGE_KEY_USERS) || '[]');
-}
-
-function saveUsers(users: UserProfile[]): void {
-  localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify(users));
+function toProfile(user: User): UserProfile {
+  return {
+    id: user.uid,
+    email: user.email ?? '',
+    name: user.displayName ?? '',
+    emailVerified: user.emailVerified,
+    provider: user.providerData[0]?.providerId ?? 'password',
+  };
 }
 
 export const AuthService = {
   register: async (email: string, password: string, name: string): Promise<UserProfile> => {
-    const users = getUsers();
-
-    if (users.find(u => u.email === email)) {
-      throw new Error("User already exists");
-    }
-
-    const salt = generateSalt();
-    const passwordHash = await hashPassword(password, salt);
-
-    const newUser: UserProfile = {
-      id: 'user_' + Date.now(),
-      email,
-      passwordHash,
-      salt,
-      name,
-      signUpDate: new Date().toISOString(),
-      plan: 'free'
-    };
-
-    users.push(newUser);
-    saveUsers(users);
-
-    Analytics.logEvent('user_signup', { userId: newUser.id, email: newUser.email });
-    return newUser;
+    if (!name.trim()) throw new Error('NAME_REQUIRED');
+    if (password.length < MIN_PASSWORD_LENGTH) throw new Error('PASSWORD_TOO_SHORT');
+    const [{ auth }, sdk] = await load();
+    const cred = await sdk.createUserWithEmailAndPassword(auth, email.trim(), password);
+    await sdk.updateProfile(cred.user, { displayName: name.trim() });
+    await sdk.sendEmailVerification(cred.user);
+    Analytics.logEvent('user_signup', { userId: cred.user.uid });
+    return toProfile(cred.user);
   },
 
   login: async (email: string, password: string): Promise<UserProfile> => {
-    const users = getUsers();
-    const user = users.find(u => u.email === email);
-
-    if (!user) {
-      Analytics.logEvent('login_failed', { email });
-      throw new Error("Invalid credentials");
-    }
-
-    const hash = await hashPassword(password, user.salt);
-    if (hash !== user.passwordHash) {
-      Analytics.logEvent('login_failed', { email });
-      throw new Error("Invalid credentials");
-    }
-
-    localStorage.setItem(STORAGE_KEY_CURRENT_USER, JSON.stringify(user));
-    Analytics.initSession({
-      userId: user.id,
-      email: user.email,
-      loginTime: Date.now(),
-      device: navigator.platform
-    });
-
-    return user;
+    const [{ auth }, sdk] = await load();
+    const cred = await sdk.signInWithEmailAndPassword(auth, email.trim(), password);
+    Analytics.logEvent('user_login', { userId: cred.user.uid, provider: 'password' });
+    return toProfile(cred.user);
   },
 
-  getCurrentUser: (): UserProfile | null => {
-    const stored = localStorage.getItem(STORAGE_KEY_CURRENT_USER);
-    return stored ? JSON.parse(stored) : null;
+  signInWithGoogle: async (): Promise<UserProfile> => {
+    const [{ auth }, sdk] = await load();
+    const cred = await sdk.signInWithPopup(auth, new sdk.GoogleAuthProvider());
+    Analytics.logEvent('user_login', { userId: cred.user.uid, provider: 'google' });
+    return toProfile(cred.user);
   },
 
-  logout: () => {
+  resetPassword: async (email: string): Promise<void> => {
+    const [{ auth }, sdk] = await load();
+    await sdk.sendPasswordResetEmail(auth, email.trim());
+  },
+
+  resendVerification: async (): Promise<void> => {
+    const [{ auth }, sdk] = await load();
+    if (auth.currentUser) await sdk.sendEmailVerification(auth.currentUser);
+  },
+
+  /** Re-reads the account and its token, so a just-confirmed email counts straight away. */
+  refresh: async (): Promise<UserProfile | null> => {
+    const { auth } = await loadFirebase();
+    if (!auth.currentUser) return null;
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    return toProfile(auth.currentUser);
+  },
+
+  logout: async (): Promise<void> => {
+    const [{ auth }, sdk] = await load();
     Analytics.logEvent('user_logout');
-    localStorage.removeItem(STORAGE_KEY_CURRENT_USER);
-  }
+    await sdk.signOut(auth);
+  },
+
+  /** Calls `cb` with the account now and whenever it changes. Returns the unsubscribe function. */
+  subscribe: (cb: (user: UserProfile | null) => void): (() => void) => {
+    let stop: (() => void) | null = null;
+    let cancelled = false;
+    void load()
+      .then(([{ auth }, sdk]) => {
+        if (!cancelled) stop = sdk.onAuthStateChanged(auth, (u) => cb(u ? toProfile(u) : null));
+      })
+      .catch((err) => console.error('[photogenix-auth] could not load sign-in', err));
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  },
+
+  /** The sign-in token for the AI server, or null when nobody is signed in or sign-in cannot load. */
+  idToken: async (): Promise<string | null> => {
+    try {
+      const { auth } = await loadFirebase();
+      await auth.authStateReady();
+      return auth.currentUser ? await auth.currentUser.getIdToken() : null;
+    } catch (err) {
+      console.warn('[photogenix-auth] no sign-in token', err);
+      return null;
+    }
+  },
 };
