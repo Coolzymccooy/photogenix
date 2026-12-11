@@ -1,19 +1,90 @@
-
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import { Button } from './ui/Button';
-import { AuthService } from '../services/authService';
-import { X, Mail, Lock, User, ArrowRight, AlertCircle, ArrowLeft, Send, Terminal, ShieldCheck } from 'lucide-react';
+import { IconButton } from './studio/controls';
+import { AuthService, MIN_PASSWORD_LENGTH, type UserProfile } from '../services/authService';
+import { signInErrorText } from '../services/authErrors';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: (user: any) => void;
+  onSuccess: (user: UserProfile) => void;
+  /** The signed-in account, if any: shows the confirm-email or signed-in view instead of the form. */
+  user?: UserProfile | null;
 }
 
-type AuthMode = 'login' | 'signup' | 'reset';
+type Mode = 'signin' | 'signup' | 'reset';
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess }) => {
-  const [authMode, setAuthMode] = useState<AuthMode>('login');
+const TITLES: Record<Mode, string> = { signin: 'Sign in', signup: 'Create account', reset: 'Reset password' };
+
+const Field: React.FC<{ id: string; label: string } & React.InputHTMLAttributes<HTMLInputElement>> = ({ id, label, ...input }) => (
+  <label htmlFor={id} className="block space-y-1">
+    <span className="pg-caption text-pg-text-2">{label}</span>
+    <input id={id} className="pg-select w-full" required {...input} />
+  </label>
+);
+
+/** Signed in but the email is not confirmed yet, or signed in and confirmed. */
+const AccountView: React.FC<{ user: UserProfile; onDone: (u: UserProfile) => void }> = ({ user, onDone }) => {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      await fn();
+    } catch (err) {
+      console.error('[photogenix-auth] account action failed', err);
+      setNote(signInErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (user.emailVerified) {
+    return (
+      <div className="space-y-3">
+        <p className="pg-caption text-pg-text-2">{user.email}</p>
+        <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void run(AuthService.logout)}>
+          Sign out
+        </Button>
+      </div>
+    );
+  }
+
+  const confirmed = () =>
+    run(async () => {
+      const fresh = await AuthService.refresh();
+      if (fresh?.emailVerified) onDone(fresh);
+      else setNote('Not confirmed yet');
+    });
+
+  return (
+    <div className="space-y-3">
+      <p className="pg-caption text-pg-text-2">Link sent to {user.email}</p>
+      {note && (
+        <p role="status" className="pg-caption text-pg-text">
+          {note}
+        </p>
+      )}
+      <Button className="w-full" isLoading={busy} onClick={() => void confirmed()}>
+        I’ve confirmed
+      </Button>
+      <div className="flex gap-2">
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(async () => { await AuthService.resendVerification(); setNote('Email sent'); })}>
+          Resend email
+        </Button>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(AuthService.logout)}>
+          Sign out
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess, user }) => {
+  const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -21,189 +92,119 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
   const [loading, setLoading] = useState(false);
   const [resetSent, setResetSent] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const attempt = async (fn: () => Promise<void>) => {
     setError(null);
     setLoading(true);
-
     try {
-      if (authMode === 'reset') {
-        if (!email) throw new Error("IDENTIFIER_MISSING");
-        setResetSent(true);
-      } else {
-        let user;
-        if (authMode === 'login') {
-          user = await AuthService.login(email, password);
-        } else {
-          if (!name) throw new Error("NAME_IDENTIFIER_MISSING");
-          user = await AuthService.register(email, password, name);
-        }
-        onSuccess(user);
-      }
-    } catch (err: any) {
-      setError(err.message.toUpperCase());
+      await fn();
+    } catch (err) {
+      console.warn('[photogenix-auth] sign-in failed', err);
+      setError(signInErrorText(err));
     } finally {
       setLoading(false);
     }
   };
 
-  const getTitle = () => {
-    switch(authMode) {
-      case 'login': return 'INIT_CORE_SESSION';
-      case 'signup': return 'PRO_LICENSE_ENROLL';
-      case 'reset': return 'CREDENTIAL_RECOVERY';
-    }
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void attempt(async () => {
+      if (mode === 'reset') {
+        await AuthService.resetPassword(email);
+        setResetSent(true);
+        return;
+      }
+      const u = mode === 'signin' ? await AuthService.login(email, password) : await AuthService.register(email, password, name);
+      if (u.emailVerified) onSuccess(u);
+    });
   };
 
+  const switchTo = (next: Mode) => {
+    setMode(next);
+    setError(null);
+    setResetSent(false);
+  };
+
+  const title = user ? (user.emailVerified ? 'Account' : 'Confirm your email') : TITLES[mode];
+
   return (
-    <div className="fixed inset-0 z-[100] bg-base/90 backdrop-blur-xl flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-surface border border-line rounded-sm shadow-[0_0_50px_rgba(0,0,0,0.5)] overflow-hidden animate-in zoom-in-95 duration-300 relative">
-        
-        {/* Tactical Glow Elements */}
-        <div className="absolute -top-20 -right-20 w-40 h-40 bg-signal/10 blur-[60px] rounded-full"></div>
-        <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-signal/50 to-transparent"></div>
-
-        <div className="p-8 relative z-10">
-          <div className="flex justify-between items-start mb-8">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-signal mb-1">
-                <Terminal size={14} />
-                <span className="text-[8px] font-mono tracking-[0.4em] font-bold uppercase">SYSTEM_ACCESS_v2</span>
-              </div>
-              <h2 className="text-xl font-bold text-white font-mono tracking-tighter uppercase">{getTitle()}</h2>
-            </div>
-            <button onClick={onClose} className="p-2 hover:bg-white/5 rounded-sm text-zinc-600 hover:text-white transition-colors">
-              <X size={18} />
-            </button>
-          </div>
-
-          {error && (
-            <div className="mb-6 p-3 bg-red-950/20 border-l-2 border-red-500 flex items-center gap-3 text-red-400 font-mono text-[10px] animate-in slide-in-from-left-2">
-              <AlertCircle size={14} />
-              <span>ERROR_CODE: {error}</span>
-            </div>
-          )}
-
-          {authMode === 'reset' && resetSent ? (
-            <div className="text-center py-10 space-y-6">
-              <div className="w-16 h-16 border border-emerald-500/30 bg-emerald-500/10 rounded-full flex items-center justify-center mx-auto mb-4 relative">
-                <div className="absolute inset-0 border border-emerald-500 rounded-full animate-ping opacity-20"></div>
-                <Send className="text-emerald-400" size={24} />
-              </div>
-              <div className="space-y-2">
-                <h3 className="text-lg font-bold text-white font-mono uppercase">Check_Transmission</h3>
-                <p className="text-zinc-500 text-xs font-mono">Link transmitted to:<br/><span className="text-signal">{email}</span></p>
-              </div>
-              <Button variant="secondary" className="w-full" onClick={() => { setAuthMode('login'); setResetSent(false); }}>
-                RETURN_TO_LOGIN
+    <div className="pg-dialog-backdrop" role="presentation" onClick={onClose}>
+      <div className="pg-dialog" style={{ width: 360 }} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="pg-dialog-head">
+          <span>{title}</span>
+          <IconButton label="Close" shortcut="Esc" onClick={onClose}>
+            <X size={15} />
+          </IconButton>
+        </div>
+        <div className="pg-dialog-body space-y-3">
+          {user ? (
+            <AccountView user={user} onDone={onSuccess} />
+          ) : mode === 'reset' && resetSent ? (
+            <div className="space-y-3">
+              <p className="pg-caption text-pg-text-2">Reset link sent to {email}</p>
+              <Button variant="secondary" className="w-full" onClick={() => switchTo('signin')}>
+                Back to sign in
               </Button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-5">
-              {authMode === 'signup' && (
-                <div className="space-y-1.5 group animate-in fade-in duration-300">
-                  <label className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest pl-1">Legal_Name</label>
-                  <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-700 group-focus-within:text-signal transition-colors" size={14} />
-                    <input 
-                      type="text" 
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      className="w-full bg-base/50 border border-line rounded-sm py-3 pl-10 pr-4 text-white text-xs font-mono focus:border-signal focus:outline-none focus:bg-base/80 transition-all placeholder:text-zinc-800"
-                      placeholder="ENTER_IDENTITY..."
-                    />
-                  </div>
-                </div>
+            <>
+              {mode !== 'reset' && (
+                <>
+                  <Button variant="secondary" className="w-full" disabled={loading} onClick={() => void attempt(async () => onSuccess(await AuthService.signInWithGoogle()))}>
+                    Continue with Google
+                  </Button>
+                  <div className="pg-caption text-pg-text-3 text-center">or</div>
+                </>
               )}
-
-              <div className="space-y-1.5 group">
-                <label className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest pl-1">Network_Endpoint (Email)</label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-700 group-focus-within:text-signal transition-colors" size={14} />
-                  <input 
-                    type="email" 
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-base/50 border border-line rounded-sm py-3 pl-10 pr-4 text-white text-xs font-mono focus:border-signal focus:outline-none focus:bg-base/80 transition-all placeholder:text-zinc-800"
-                    placeholder="USER@DOMAIN.TLD"
+              <form onSubmit={submit} className="space-y-3">
+                {mode === 'signup' && <Field id="auth-name" label="Name" type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />}
+                <Field id="auth-email" label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                {mode !== 'reset' && (
+                  <Field
+                    id="auth-password"
+                    label="Password"
+                    type="password"
+                    minLength={mode === 'signup' ? MIN_PASSWORD_LENGTH : undefined}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
                   />
-                </div>
-              </div>
-
-              {authMode !== 'reset' && (
-                <div className="space-y-1.5 group animate-in fade-in duration-300">
-                  <div className="flex justify-between items-center px-1">
-                    <label className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Security_Token (Pass)</label>
-                    {authMode === 'login' && (
-                      <button 
-                        type="button"
-                        onClick={() => setAuthMode('reset')}
-                        className="text-[9px] text-signal/70 hover:text-signal uppercase font-bold"
-                      >
-                        RECOVER?
-                      </button>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-700 group-focus-within:text-signal transition-colors" size={14} />
-                    <input 
-                      type="password" 
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full bg-base/50 border border-line rounded-sm py-3 pl-10 pr-4 text-white text-xs font-mono focus:border-signal focus:outline-none focus:bg-base/80 transition-all placeholder:text-zinc-800"
-                      placeholder="••••••••"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <Button 
-                type="submit" 
-                variant="primary" 
-                className="w-full py-5 text-xs tracking-[0.2em] mt-4 shadow-lg shadow-signal/10 relative overflow-hidden group" 
-                isLoading={loading}
-              >
-                {!loading && (
-                  <>
-                    <span className="relative z-10">{authMode === 'login' ? 'ESTABLISH_SESSION' : authMode === 'signup' ? 'REGISTER_USER' : 'INIT_RECOVERY'}</span>
-                    <ArrowRight className="ml-2 group-hover:translate-x-1 transition-transform relative z-10" size={14} />
-                    <div className="absolute inset-0 bg-gradient-to-r from-indigo-600 to-violet-600 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                  </>
                 )}
-              </Button>
-            </form>
+                {error && (
+                  <p role="alert" className="pg-caption text-danger-text">
+                    {error}
+                  </p>
+                )}
+                <Button type="submit" className="w-full" isLoading={loading}>
+                  {mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Send reset link'}
+                </Button>
+              </form>
+              <div className="flex justify-between">
+                {mode === 'signin' ? (
+                  <>
+                    <Button variant="ghost" size="sm" onClick={() => switchTo('signup')}>
+                      Create account
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => switchTo('reset')}>
+                      Forgot password
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="ghost" size="sm" onClick={() => switchTo('signin')}>
+                    Back to sign in
+                  </Button>
+                )}
+              </div>
+            </>
           )}
-
-          {!resetSent && (
-            <div className="mt-8 text-center pt-6 border-t border-line/50">
-              {authMode === 'reset' ? (
-                <button 
-                  onClick={() => setAuthMode('login')} 
-                  className="text-[10px] text-zinc-500 hover:text-white transition-colors flex items-center justify-center gap-2 mx-auto uppercase font-mono tracking-widest"
-                >
-                  <ArrowLeft size={12} /> BACK_TO_AUTH
-                </button>
-              ) : (
-                <button 
-                  onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')} 
-                  className="text-[10px] text-zinc-500 hover:text-signal transition-colors uppercase font-mono tracking-widest"
-                >
-                  {authMode === 'login' ? "// NO_ACCOUNT? CREATE_ENTRY" : "// EXISTING_USER? RE_AUTH"}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-        
-        {/* Visual Footer Security Badge */}
-        <div className="bg-zinc-950/50 p-3 flex items-center justify-center gap-2 border-t border-line">
-           <ShieldCheck size={10} className="text-signal" />
-           <span className="text-[7px] font-mono text-zinc-600 uppercase tracking-[0.4em]">ENCRYPTED_NEURAL_LINK_STABLE</span>
         </div>
       </div>
     </div>

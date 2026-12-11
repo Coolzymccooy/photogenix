@@ -1,6 +1,7 @@
 /** Main toolbar (spec §3, §6): commands left, cursor tools centre, view toggles right. */
 import React from 'react';
 import {
+  CircleUser,
   AlertTriangle,
   Brush,
   Crop,
@@ -91,6 +92,9 @@ export interface ToolbarProps {
   onTogglePrompt: () => void;
   onSurfaces: () => void;
   onHelp: () => void;
+  /** Signed in: shows the account. Signed out: opens sign-in (needed for AI on the website). */
+  signedIn: boolean;
+  onAccount: () => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = (p) => (
@@ -153,6 +157,9 @@ export const Toolbar: React.FC<ToolbarProps> = (p) => (
       </Cmd>
       <Cmd label="Help" shortcut="?" onClick={p.onHelp}>
         <HelpCircle size={16} />
+      </Cmd>
+      <Cmd label={p.signedIn ? 'Account' : 'Sign in'} active={p.signedIn} onClick={p.onAccount}>
+        <CircleUser size={16} />
       </Cmd>
     </div>
   </header>

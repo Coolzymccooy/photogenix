@@ -13,7 +13,7 @@ const VALID_JPEG_B64 = Buffer.from([
 describe('Express server endpoints', () => {
   it('GET /api/health and GET /api/ai/models return structured status', async () => {
     const app = createApp({
-      env: { GEMINI_API_KEY: 'test-placeholder' },
+      env: { GEMINI_API_KEY: 'test-placeholder', AI_REQUIRE_SIGNIN: 'false' },
       listModels: async () => [],
     });
 
@@ -30,7 +30,7 @@ describe('Express server endpoints', () => {
 
   it('GET /api/raw/diag and POST /api/raw/preview report clear missing dependency message', async () => {
     const app = createApp({
-      env: { GEMINI_API_KEY: 'test-placeholder' },
+      env: { GEMINI_API_KEY: 'test-placeholder', AI_REQUIRE_SIGNIN: 'false' },
       rawHasBinary: async () => false,
     });
 
@@ -58,7 +58,7 @@ describe('Express server endpoints', () => {
       },
     };
     const app = createApp({
-      env: { GEMINI_API_KEY: 'test-placeholder' },
+      env: { GEMINI_API_KEY: 'test-placeholder', AI_REQUIRE_SIGNIN: 'false' },
       aiClient: fakeAi,
       listModels: async () => [],
       log: { info: () => {}, warn: () => {} },
@@ -75,7 +75,7 @@ describe('Express server endpoints', () => {
   });
 
   it('POST /api/local/enhance sanitizes Sharp error strings and server/index.js exports startServer', async () => {
-    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder' } });
+    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder', AI_REQUIRE_SIGNIN: 'false' } });
     const res = await request(app)
       .post('/api/local/enhance')
       .send({ imageBase64: Buffer.from('not an image').toString('base64') });
@@ -106,7 +106,7 @@ describe('POST /api/ai/describe-image (plain-language search)', () => {
         },
       },
     };
-    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder' }, aiClient: fakeAi, listModels: async () => [], log: quiet });
+    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder', AI_REQUIRE_SIGNIN: 'false' }, aiClient: fakeAi, listModels: async () => [], log: quiet });
     const res = await request(app).post('/api/ai/describe-image').send({ imageBase64: VALID_JPEG_B64 });
     expect(res.status).toBe(200);
     expect(res.body.data.description).toBe('Bride laughing with her father outdoors under trees.');
@@ -116,7 +116,7 @@ describe('POST /api/ai/describe-image (plain-language search)', () => {
 
   it('rejects a missing image and never leaks provider errors', async () => {
     const fakeAi = { models: { generateContent: async () => { throw new Error('SECRET_TRACE_ABC'); } } };
-    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder' }, aiClient: fakeAi, listModels: async () => [], log: quiet });
+    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder', AI_REQUIRE_SIGNIN: 'false' }, aiClient: fakeAi, listModels: async () => [], log: quiet });
     const missing = await request(app).post('/api/ai/describe-image').send({});
     expect(missing.status).toBe(400);
     const res = await request(app).post('/api/ai/describe-image').send({ imageBase64: VALID_JPEG_B64 });
@@ -133,7 +133,7 @@ describe('POST /api/ai/describe-image (plain-language search)', () => {
         },
       },
     };
-    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder' }, aiClient: fakeAi, listModels: async () => [], log: quiet });
+    const app = createApp({ env: { GEMINI_API_KEY: 'test-placeholder', AI_REQUIRE_SIGNIN: 'false' }, aiClient: fakeAi, listModels: async () => [], log: quiet });
     const res = await request(app).post('/api/ai/describe-image').send({ imageBase64: VALID_JPEG_B64 });
     expect(res.status).toBe(429);
     expect(res.body).toEqual({ ok: false, error: 'AI_QUOTA_EXCEEDED' });

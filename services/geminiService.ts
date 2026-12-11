@@ -16,6 +16,8 @@
  */
 
 import { runAiTask } from "./aiBroker";
+import { AuthService, SIGN_IN_EVENT } from "./authService";
+import { SIGN_IN_ERRORS } from "./authErrors";
 
 type ApiOk<T> = { ok: true; data: T };
 type ApiFail = { ok: false; error: string; details?: any };
@@ -78,7 +80,8 @@ export interface RawDiagResult {
 }
 
 export async function checkRawDiag(): Promise<RawDiagResult> {
-  const r = await fetch(apiUrl("/api/raw/diag"), { headers: { ...authHeaders() } });
+  const url = apiUrl("/api/raw/diag");
+  const r = await fetch(url, { headers: { ...(await authHeaders(url)) } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j?.ok === false) {
     throw new Error(j?.error || `HTTP_${r.status}`);
@@ -86,37 +89,56 @@ export async function checkRawDiag(): Promise<RawDiagResult> {
   return j.data as RawDiagResult;
 }
 
-function authHeaders(): Record<string, string> {
+/** True when requests go to the desktop app's own loopback server, which needs no sign-in. */
+function isLocalDesktopBackend(url: string): boolean {
+  return url.startsWith(DESKTOP_BACKEND_ORIGIN);
+}
+
+async function authHeaders(url: string): Promise<Record<string, string>> {
   const headers: Record<string, string> = {};
   if (API_KEY) headers["x-api-key"] = API_KEY;
+  if (!isLocalDesktopBackend(url)) {
+    const token = await AuthService.idToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
   return headers;
 }
 
-export async function postJson<T>(path: string, body: any): Promise<T> {
-  const r = await fetch(apiUrl(path), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify(body),
-  });
+/** Errors that mean "sign in first" open the sign-in window, wherever the call came from. */
+function announceSignIn(code: unknown): void {
+  if (typeof window === "undefined" || typeof code !== "string") return;
+  if ((SIGN_IN_ERRORS as readonly string[]).includes(code)) {
+    window.dispatchEvent(new CustomEvent(SIGN_IN_EVENT, { detail: code }));
+  }
+}
 
+async function readJson(r: Response): Promise<any> {
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j?.ok === false) {
+    announceSignIn(j?.error);
     throw new Error(j?.details?.message || j?.error || `HTTP_${r.status}`);
   }
-  return j.data as T;
+  return j;
+}
+
+export async function postJson<T>(path: string, body: any): Promise<T> {
+  const url = apiUrl(path);
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await authHeaders(url)) },
+    body: JSON.stringify(body),
+  });
+  return (await readJson(r)).data as T;
 }
 
 async function postForm<T>(path: string, form: FormData): Promise<T> {
-  const r = await fetch(apiUrl(path), {
+  const url = apiUrl(path);
+  const r = await fetch(url, {
     method: "POST",
-    headers: { ...authHeaders() },
+    headers: { ...(await authHeaders(url)) },
     body: form,
   });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || j?.ok === false) {
-    throw new Error(j?.details?.message || j?.error || `HTTP_${r.status}`);
-  }
-  return j.data as T;
+  return (await readJson(r)).data as T;
 }
 
 
